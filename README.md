@@ -39,7 +39,7 @@ Every panel has its own search box. Commas work, so `briar, lux` lists both cham
 
 The search box covers every printed field: champion, skin, theme, artist, director, place, mood, the generated caption and the free-form vision fields. Every word has to match; when nothing matches all of them, the search falls back to records that match any word, so a half-remembered query still surfaces something.
 
-Press `Ctrl+K` or the `All` button in the search box to search every library at once. The global search loads the game catalogues, the Wukong board and the Reference board into one index, ranks by phrase and label hits, and opens the exact record in its own library and viewer. Library chips filter the results. `?all=wolf` links to the same search.
+Press `Ctrl+K` or the `All` button in the search box to search every library at once. The global search loads the game catalogues, the Wukong board and the Reference board into one index and ranks by phrase and label hits. Clicking a result opens a large preview in place: the left and right arrows step through the current result set, and Open in library jumps to the record in its own library and viewer. Library chips filter the results. `?all=wolf` links to the search, and `?all=wolf&g=3` opens the fourth result.
 
 The champion strip along the top of a game library is quicker than opening the panel when you already know the champion you want.
 

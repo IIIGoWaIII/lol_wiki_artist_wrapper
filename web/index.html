@@ -148,6 +148,24 @@
   </aside>
 </div>
 
+<!-- Global preview -------------------------------------------------------- -->
+<div id="gpv" hidden role="dialog" aria-modal="true" aria-labelledby="gpvName">
+  <div id="gpvStage">
+    <button type="button" id="gpvClose" class="icon-btn" aria-label="Close preview">&#215;</button>
+    <button type="button" id="gpvPrev" class="gpv-arrow prev" aria-label="Previous result">&#8249;</button>
+    <img id="gpvImg" alt="" draggable="false">
+    <button type="button" id="gpvNext" class="gpv-arrow next" aria-label="Next result">&#8250;</button>
+    <div id="gpvPos" aria-live="polite"></div>
+  </div>
+  <aside id="gpvMeta">
+    <span id="gpvLib" class="glib"></span>
+    <h2 id="gpvName"></h2>
+    <div id="gpvSub"></div>
+    <dl id="gpvInfo"></dl>
+    <button type="button" id="gpvOpen" class="gpv-open">Open in library</button>
+  </aside>
+</div>
+
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <!-- Global search ---------------------------------------------------------- -->

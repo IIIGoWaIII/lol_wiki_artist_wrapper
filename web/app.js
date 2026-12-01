@@ -173,6 +173,8 @@
     gLib: "",
     gResults: [],
     gShown: 0,
+    gPreview: [],
+    gIdx: -1,
   };
   // Guards a slow library load from painting after a newer one: board and game
   // catalogues share the counter.
@@ -1342,6 +1344,7 @@
             img: r.img,
             thumb: r.t,
             hay: r._hay,
+            record: r,
             target: { game, champ: r.ch, skin: r.s },
           });
         }
@@ -1358,6 +1361,7 @@
             img: r.img,
             thumb: r.t,
             hay: r._hay,
+            record: r,
             target: { board: key, key: r._key },
           });
         }
@@ -1434,7 +1438,7 @@
     }
   }
 
-  function globalCard(res) {
+  function globalCard(res, i) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "gcard";
@@ -1455,17 +1459,44 @@
     sub.textContent = res.sub || "";
     meta.append(lib, label, sub);
     b.append(img, meta);
-    b.addEventListener("click", () => openGlobalResult(res));
+    b.addEventListener("click", () => openGlobalPreview(i));
     return b;
   }
 
   function renderGlobalStep() {
     const host = $("gallGrid");
     const next = Math.min(state.gResults.length, state.gShown + 60);
-    for (let i = state.gShown; i < next; i++) host.appendChild(globalCard(state.gResults[i]));
+    for (let i = state.gShown; i < next; i++) host.appendChild(globalCard(state.gResults[i], i));
     state.gShown = next;
     $("gallMore").hidden = state.gShown >= state.gResults.length;
   }
+
+  const TAG_LABELS = {
+    scene: "Scenes",
+    setting: "Setting",
+    atmosphere: "Light & weather",
+    framing: "Framing",
+    mood: "Mood",
+    subject: "Subject",
+    action: "Action",
+    objects: "Objects",
+    colors: "Colors",
+    age: "Age",
+    vibe: "Vibe",
+    kind: "Kind",
+    species: "Species",
+    gender: "Gender",
+    region: "Region",
+    class: "Class",
+    director: "Director",
+    cinematographer: "Cinematography",
+    designer: "Production design",
+    genre: "Genre",
+    country: "Country",
+    artist: "Artist",
+    movement: "Movement",
+    decade: "Decade",
+  };
 
   function renderGlobal() {
     const q = $("gallQ").value.trim();
@@ -1489,7 +1520,81 @@
     renderGlobalStep();
   }
 
-  async function openGlobal(q = "") {
+  // The search has its own viewer: clicking a result opens the frame large and
+  // the arrows walk the result set, so the search stays the context. The
+  // library is one button away, not the default.
+  let gpvLastFocus = null;
+
+  function openGlobalPreview(idx) {
+    if (!state.gResults.length) return;
+    state.gPreview = state.gResults;
+    state.gIdx = idx;
+    gpvLastFocus = document.activeElement;
+    renderGlobalPreview();
+    $("gpv").hidden = false;
+    document.body.style.overflow = "hidden";
+    $("gpvClose").focus();
+  }
+
+  function closeGlobalPreview() {
+    const el = $("gpv");
+    if (el.hidden) return;
+    el.hidden = true;
+    document.body.style.overflow = $("gall").hidden ? "" : "hidden";
+    if (gpvLastFocus && document.contains(gpvLastFocus)) gpvLastFocus.focus();
+    gpvLastFocus = null;
+  }
+
+  function stepGlobal(delta) {
+    const n = state.gPreview.length;
+    if (!n) return;
+    state.gIdx = (state.gIdx + delta + n) % n;
+    renderGlobalPreview();
+  }
+
+  function renderGlobalPreview() {
+    const res = state.gPreview[state.gIdx];
+    if (!res) return;
+    const img = $("gpvImg");
+    img.alt = res.label;
+    const thumb = thumbAt(res.thumb || res.img, 1200);
+    img.src = thumb || res.img;
+    // Swap in the original once it decodes, like the library lightbox.
+    const full = new Image();
+    full.onload = () => {
+      if (state.gPreview[state.gIdx] === res) img.src = full.src;
+    };
+    full.src = res.img;
+
+    $("gpvLib").textContent = res.libLabel;
+    $("gpvName").textContent = res.label;
+    $("gpvSub").textContent = res.sub || "";
+    $("gpvPos").textContent = `${state.gIdx + 1} / ${state.gPreview.length.toLocaleString()}`;
+
+    const info = $("gpvInfo");
+    info.innerHTML = "";
+    const rec = res.record;
+    if (rec) {
+      const rows = [];
+      for (const [k, v] of Object.entries(rec.tags || {})) {
+        if (v && v.length) rows.push([TAG_LABELS[k] || k, v.join(", ")]);
+      }
+      if (rec._item && rec._item.ts != null) rows.push(["Timecode", timecode(rec._item.ts)]);
+      const cap = rec.cap || (rec._item && rec._item.cap);
+      if (cap) rows.push(["Caption", cap]);
+      for (const [k, v] of rows) {
+        const dt = document.createElement("dt");
+        dt.textContent = k;
+        const dd = document.createElement("dd");
+        dd.textContent = v;
+        info.append(dt, dd);
+      }
+    }
+    $("gpvPrev").disabled = state.gPreview.length < 2;
+    $("gpvNext").disabled = state.gPreview.length < 2;
+  }
+
+  async function openGlobal(q = "", previewIdx = null) {
     const el = $("gall");
     if (!el.hidden) return;
     el.hidden = false;
@@ -1508,9 +1613,13 @@
       renderGlobalLibs();
       renderGlobal();
     }
+    if (previewIdx != null && state.gResults.length) {
+      openGlobalPreview(Math.max(0, Math.min(previewIdx, state.gResults.length - 1)));
+    }
   }
 
   function closeGlobal() {
+    closeGlobalPreview();
     const el = $("gall");
     if (el.hidden) return;
     el.hidden = true;
@@ -1518,6 +1627,7 @@
   }
 
   async function openGlobalResult(res) {
+    closeGlobalPreview();
     closeGlobal();
     try {
       if (res.target.board) {
@@ -2110,6 +2220,7 @@
       skin: p.get("skin"),
       ref: p.get("r"),
       all: p.get("all"),
+      g: p.get("g"),
     };
   }
 
@@ -2120,6 +2231,7 @@
     p.delete("skin");
     p.delete("r");
     p.delete("all");
+    p.delete("g");
     if (champ && skin) {
       p.set("champ", champ);
       p.set("skin", skin);
@@ -2342,6 +2454,23 @@
 
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (!$("gpv").hidden) {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepGlobal(-1);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepGlobal(1);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeGlobalPreview();
+        return;
+      }
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       const seed = state.view === "home" ? $("gqHome").value : state.query;
@@ -2426,6 +2555,16 @@
     if (e.target === $("gall")) closeGlobal();
   });
   $("gallMore").addEventListener("click", renderGlobalStep);
+  $("gpvClose").addEventListener("click", closeGlobalPreview);
+  $("gpvPrev").addEventListener("click", () => stepGlobal(-1));
+  $("gpvNext").addEventListener("click", () => stepGlobal(1));
+  $("gpvOpen").addEventListener("click", () => {
+    const res = state.gPreview[state.gIdx];
+    if (res) openGlobalResult(res);
+  });
+  $("gpv").addEventListener("click", (e) => {
+    if (e.target === $("gpv")) closeGlobalPreview();
+  });
   let gRaf = 0;
   $("gallQ").addEventListener("input", () => {
     if (gRaf) return;
@@ -2706,7 +2845,8 @@
       .catch((e) => { toast("Failed to load data: " + e.message); });
   } else if (startUrl.all != null) {
     state.view = "home";
-    openGlobal(startUrl.all).catch((e) => toast("Failed to load search: " + e.message));
+    const g = startUrl.g != null && startUrl.g !== "" ? Number(startUrl.g) : null;
+    openGlobal(startUrl.all, Number.isFinite(g) ? g : null).catch((e) => toast("Failed to load search: " + e.message));
   } else {
     state.view = "home";
   }
