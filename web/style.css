@@ -365,6 +365,28 @@ a { color: inherit; }
   gap: 6px;
   margin-top: 12px;
 }
+.gall-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.gall-tools .gall-libs { margin-top: 0; }
+.gall-desc {
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.gall-desc:hover { color: var(--ink); border-color: var(--line-strong); }
+.gall-desc.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
 .gall-libs button {
   padding: 7px 13px;
   border-radius: 999px;

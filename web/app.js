@@ -171,6 +171,7 @@
     gIndex: null,
     gLoading: null,
     gLib: "",
+    gDescOnly: false,
     gResults: [],
     gShown: 0,
     gPreview: [],
@@ -1383,6 +1384,7 @@
       const addSkins = (game, label, d) => {
         for (let i = 0; i < (d.skins || []).length; i++) {
           const r = precompute(d.skins[i], i, game);
+          const desc = tokenize([r.cap, Object.values(r.sc || {}).flat().join(" ")].join(" "));
           out.push({
             lib: game,
             libLabel: label,
@@ -1392,6 +1394,8 @@
             thumb: r.t,
             words: r._words,
             padded: r._padded,
+            descWords: new Set(desc),
+            descPadded: " " + desc.join(" ") + " ",
             labelWords: new Set(tokenize(`${r.ch} ${r._label}`)),
             record: r,
             target: { game, champ: r.ch, skin: r.s },
@@ -1402,6 +1406,7 @@
         const groups = d.groups || d.films || [];
         for (let i = 0; i < (d.items || []).length; i++) {
           const r = precomputeRef(d.items[i], i, groups);
+          const desc = tokenize([r._item.cap, Object.values(r._item.sc || {}).flat().join(" ")].join(" "));
           out.push({
             lib: key,
             libLabel: label,
@@ -1411,6 +1416,8 @@
             thumb: r.t,
             words: r._words,
             padded: r._padded,
+            descWords: new Set(desc),
+            descPadded: " " + desc.join(" ") + " ",
             labelWords: new Set(tokenize(r._label)),
             record: r,
             target: { board: key, key: r._key },
@@ -1433,18 +1440,23 @@
   // outrank records with one stray word. This is deliberately not strict: a
   // half-remembered query should still surface something.
   function scoreGlobal(rec, words, phrase) {
+    const bag = state.gDescOnly ? rec.descWords : rec.words;
+    const padded = state.gDescOnly ? rec.descPadded : rec.padded;
     let hits = 0;
     let score = 0;
     for (const w of words) {
-      if (setHit(rec.words, w)) {
+      if (setHit(bag, w)) {
         hits++;
         score += 1;
       }
     }
     if (!hits) return 0;
     if (hits === words.length) score += 5;
-    if (phrase.length > 1 && rec.padded.includes(" " + phrase + " ")) score += 6;
-    for (const w of words) if (setHit(rec.labelWords, w)) score += 2;
+    if (phrase.length > 1 && padded.includes(" " + phrase + " ")) score += 6;
+    // Titles are deliberately left out of descriptions-only mode.
+    if (!state.gDescOnly) {
+      for (const w of words) if (setHit(rec.labelWords, w)) score += 2;
+    }
     return score;
   }
 
@@ -1462,10 +1474,16 @@
     return scored.map((x) => x.rec);
   }
 
+  function syncDescBtn() {
+    const b = $("gallDesc");
+    if (!b) return;
+    b.classList.toggle("on", state.gDescOnly);
+    b.setAttribute("aria-pressed", String(state.gDescOnly));
+  }
+
   function renderGlobalLibs() {
     const host = $("gallLibs");
-    host.innerHTML = "";
-    const counts = new Map();
+    host.innerHTML = "";    const counts = new Map();
     for (const r of state.gIndex || []) counts.set(r.lib, (counts.get(r.lib) || 0) + 1);
     const choices = [["", "All", state.gIndex ? state.gIndex.length : 0]]
       .concat(GLOBAL_LIBS.map((l) => [l.key, l.label, counts.get(l.key) || 0]));
@@ -1565,7 +1583,7 @@
     const total = state.gResults.length;
     const libs = new Set(state.gResults.map((r) => r.lib)).size;
     status.textContent = total
-      ? `${total.toLocaleString()} match${total === 1 ? "" : "es"} in ${libs} librar${libs === 1 ? "y" : "ies"}`
+      ? `${total.toLocaleString()} match${total === 1 ? "" : "es"} in ${libs} librar${libs === 1 ? "y" : "ies"}${state.gDescOnly ? " \u00b7 descriptions only" : ""}`
       : "No match. Try fewer or broader words.";
     renderGlobalStep();
   }
@@ -1651,6 +1669,7 @@
     document.body.style.overflow = "hidden";
     $("gallQ").value = q;
     $("gallQ").focus();
+    syncDescBtn();
     renderGlobalLibs();
     renderGlobal();
     if (!state.gIndex) {
@@ -2271,6 +2290,7 @@
       ref: p.get("r"),
       all: p.get("all"),
       g: p.get("g"),
+      desc: p.get("desc"),
     };
   }
 
@@ -2282,6 +2302,7 @@
     p.delete("r");
     p.delete("all");
     p.delete("g");
+    p.delete("desc");
     if (champ && skin) {
       p.set("champ", champ);
       p.set("skin", skin);
@@ -2615,6 +2636,26 @@
   $("gpv").addEventListener("click", (e) => {
     if (e.target === $("gpv")) closeGlobalPreview();
   });
+  $("gallDesc").addEventListener("click", () => {
+    state.gDescOnly = !state.gDescOnly;
+    try {
+      localStorage.setItem("splash.gallDesc", state.gDescOnly ? "1" : "0");
+    } catch {
+      /* storage blocked: the toggle still works this session */
+    }
+    syncDescBtn();
+    const p = new URLSearchParams(location.search);
+    if (state.gDescOnly) p.set("desc", "1");
+    else p.delete("desc");
+    history.replaceState(null, "", `${location.pathname}?${p}`);
+    renderGlobal();
+  });
+  try {
+    state.gDescOnly = localStorage.getItem("splash.gallDesc") === "1";
+  } catch {
+    /* ignore */
+  }
+  syncDescBtn();
   let gRaf = 0;
   $("gallQ").addEventListener("input", () => {
     if (gRaf) return;
@@ -2895,6 +2936,7 @@
       .catch((e) => { toast("Failed to load data: " + e.message); });
   } else if (startUrl.all != null) {
     state.view = "home";
+    if (startUrl.desc === "1") state.gDescOnly = true;
     const g = startUrl.g != null && startUrl.g !== "" ? Number(startUrl.g) : null;
     openGlobal(startUrl.all, Number.isFinite(g) ? g : null).catch((e) => toast("Failed to load search: " + e.message));
   } else {

@@ -177,7 +177,10 @@
         <button type="button" id="gallClose" class="icon-btn" aria-label="Close search">&#215;</button>
       </div>
       <input id="gallQ" type="search" autocomplete="off" spellcheck="false" placeholder="Search champions, skins, films, paintings, game stills…" aria-label="Search all libraries">
-      <div id="gallLibs" class="gall-libs" role="group" aria-label="Library"></div>
+      <div class="gall-tools">
+        <div id="gallLibs" class="gall-libs" role="group" aria-label="Library"></div>
+        <button type="button" id="gallDesc" class="gall-desc" aria-pressed="false" title="Search captions and vision tags, not titles">Descriptions only</button>
+      </div>
     </header>
     <div id="gallStatus" aria-live="polite"></div>
     <main id="gallGrid"></main>
