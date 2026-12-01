@@ -1,6 +1,6 @@
 # Splash Reference
 
-A local gallery of League of Legends splash art, Wild Rift ports and Runeterra card art, plus a separate board of film stills and paintings for general visual reference. Filter a few thousand images down to the ones you want, open the full-resolution original, then send the set to PureRef.
+A local gallery of League of Legends splash art, Wild Rift ports and Runeterra card art, plus a separate board of film stills and paintings for general visual reference. A Black Myth: Wukong board sits alongside them: stills pulled from cutscene videos, each one carrying the video and the exact second it came from. Filter a few thousand images down to the ones you want, open the full-resolution original, then send the set to PureRef.
 
 The hosted copy lives at https://IIIGoWaIII.github.io/lol_wiki_artist_wrapper/ and deploys from `main`.
 
@@ -22,6 +22,7 @@ The frontend is plain HTML, CSS and JavaScript in `web/` with no build step.
 | League of Legends | About 2,150 splashes across 173 champions, with reworked and unused art kept as alternate versions. |
 | Wild Rift | About 1,090 cosmetics across 143 champions. Most are ports, some are redrawn, and for a few the Wild Rift file is the widest copy on the wiki. |
 | Legends of Runeterra | 272 card arts across 122 champions. |
+| Black Myth: Wukong | 40 stills from three YouTube cutscene uploads, grouped by video. |
 | Reference | About 29,700 film stills from 3,716 films and 3,700 paintings. |
 
 Counts come from the last data refresh and move as the wiki changes. The browse header shows the real number once a library loads.
@@ -120,6 +121,33 @@ python build_reference.py --refresh       # ignore the response cache
 
 API responses are cached in `.cache/reference/`, so a run that hits a rate limit resumes instead of starting over.
 
+## Black Myth: Wukong stills
+
+`python build_wukong.py` builds `data/wukong.json`, a board of frames taken from YouTube cutscene uploads. The provenance is part of every record, not a note in the footer:
+
+| Field | Meaning |
+| --- | --- |
+| `p` | The watch URL with a `&t=<seconds>` suffix, pointing at the frame. |
+| `ts` | The same position as a number, so the viewer can print and sort on it. |
+| `u` / `th` | The 2560x1440 still and its smaller grid copy, both on ImagineMore's CDN. |
+| `f` | Index into `groups`, the upload the frame came from. |
+| `y` | The game's release year, from ImagineMore's record. |
+
+The details panel shows the studio, the release year, the source video, the channel, the upload date, the video length and the timecode. Its Source row reads "Jump to 2:42:58 on YouTube" and opens the watch URL at that second, so a still always leads back to the frame it was cut from. Each group header links to the upload as well.
+
+The board shares the Reference board's renderer and filters. Panels are Studio, Source channel, Decade, then the same scene groups the vision pass writes.
+
+ImagineMore's preview endpoint serves five records per call and rejects `offset` and `page`, so the builder walks a grid of `sort_by` keys and search terms and keeps every distinct hash it sees. The rest of the catalogue is paywalled. Forty stills is the anonymous window, not the full set.
+
+Images stay on `inspiration.imaginemore.art` and `inspiration-h.imaginemore.art`, same as the Classic Art half of the reference board. Nothing is mirrored. Studio and release year come from ImagineMore; video titles, channels, lengths and upload dates are recorded in the `VIDEOS` map at the top of `build_wukong.py` because the API does not carry them.
+
+```powershell
+python build_wukong.py             # uses .cache/wukong/ responses
+python build_wukong.py --refresh   # refetch the preview endpoint
+```
+
+The build is not on a schedule. Re-run it when you want to pick up new frames.
+
 ## Tags
 
 The wiki does not tag splash art by subject. A file is categorised by champion, skin line, release season and copyright, so there is no cute, female or monster category to filter on. The gallery builds those groups itself from champion lore and a curated skin-line map, and stores them per skin in `tags`.
@@ -168,6 +196,7 @@ An earlier build did drop them by comparing images with a blurred-correlation th
 | `build_data.py` | Fetch, parse and verify the three skin catalogues. |
 | `build_dupes.py` | Find byte-identical splashes. |
 | `build_reference.py` | Crawl film-grab and Imagine More into `reference.json`. |
+| `build_wukong.py` | Build the Black Myth: Wukong still board from Imagine More's previews. |
 | `wiki_tags.py` | Champion lore and skin-line vibes. |
 | `tag_images.py` | Vision pass over reference images and splashes. |
 | `tagmerge.py` | Merge the vision tags into the catalogues. |

@@ -7,8 +7,6 @@
     wr: "skins-wr.json",
     lor: "skins-lor.json",
   };
-  // The Reference tab is a board, not a game: its own catalogue, its own shape.
-  const REF_FILE = "reference.json";
   // Panels every game has, before the tag groups the catalogue declares in
   // meta.tagGroups. `tiles` panels show artwork, `pills` panels are text.
   const BASE_PANELS = [
@@ -34,6 +32,32 @@
     { kind: "framing", label: "Framing", chips: true },
     { kind: "mood", label: "Mood", chips: true },
   ];
+  // A board is a catalogue of stills grouped by their source, not a game: the
+  // Reference board groups film stills by film, the Wukong board groups frames
+  // by the YouTube video they were taken from.
+  const BOARDS = {
+    ref: {
+      file: "reference.json",
+      panels: REF_PANELS,
+      noun: ["reference", "references"],
+      placeholder: "Search films, directors, artists, places\u2026",
+    },
+    wukong: {
+      file: "wukong.json",
+      noun: ["still", "stills"],
+      placeholder: "Search the game, studio, channel, place\u2026",
+      panels: [
+        { kind: "studio", label: "Studio", chips: true, open: true },
+        { kind: "channel", label: "Source channel", chips: true, open: true },
+        { kind: "decade", label: "Decade", chips: true },
+        { kind: "scene", label: "Scenes", chips: true, open: true },
+        { kind: "setting", label: "Setting", chips: true },
+        { kind: "atmosphere", label: "Light & weather", chips: true },
+        { kind: "framing", label: "Framing", chips: true },
+        { kind: "mood", label: "Mood", chips: true },
+      ],
+    },
+  };
   // The scene facets every tagged image gets, whether it is a film still, a
   // painting or a splash. build_data.py writes the same names into a game's
   // meta.tagGroups, so both sides of the app read them the same way.
@@ -74,6 +98,13 @@
       cover: "https://wiki.leagueoflegends.com/en-us/images/thumb/02DE006_StarGuardian-HD-full.jpg/1200px-02DE006_StarGuardian-HD-full.jpg",
     },
     {
+      id: "wukong",
+      name: "Black Myth: Wukong",
+      sub: "Game stills · source frames",
+      count: 40,
+      cover: "https://inspiration.imaginemore.art/e7fa8241efc0436239035b0762f1ce11.webp",
+    },
+    {
       id: "ref",
       name: "Reference",
       sub: "Film stills · paintings",
@@ -108,11 +139,14 @@
     items: {},
     sel: {},
     onlySel: {},
-    refFilms: [],
+    boardGroups: [],
     refSrc: "",
     refQuery: "",
     refRows: [],
   };
+  // Guards a slow library load from painting after a newer one: board and game
+  // catalogues share the counter.
+  let loadToken = 0;
 
   const $ = (id) => document.getElementById(id);
   const grid = $("grid");
@@ -200,7 +234,7 @@
   }
 
   // --- Reference board -------------------------------------------------------
-  const refmode = () => state.game === "ref";
+  const boardmode = () => Object.hasOwn(BOARDS, state.game);
 
   // Byte-identical splashes from build_dupes.py: some skins ship the same
   // painting (Cafe Cuties, True Damage, event art). Fetched once.
@@ -213,18 +247,18 @@
     return p;
   }
 
-  async function fetchRef() {
-    if (cache.has("ref")) return cache.get("ref");
-    const p = fetch("data/" + REF_FILE)
+  async function fetchBoard(key) {
+    if (cache.has(key)) return cache.get(key);
+    const p = fetch("data/" + BOARDS[key].file)
       .then((r) => {
         if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
         return r.json();
       })
       .catch((e) => {
-        cache.delete("ref");
+        cache.delete(key);
         throw e;
       });
-    cache.set("ref", p);
+    cache.set(key, p);
     return p;
   }
 
@@ -243,24 +277,45 @@
     return m ? parseInt(m[0], 10) : null;
   };
 
-  // `tags` is what the sidebar filters on, so a film's crew and an art work's
-  // movement become the same shape the game tabs already understand.
+  // Seconds into a watchable clock: 9778 reads better as 2:42:58 than as a
+  // number the reader has to divide by 3600.
+  function timecode(sec) {
+    const n = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(n / 3600);
+    const m = Math.floor((n % 3600) / 60);
+    const s = n % 60;
+    return h
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  // `tags` is what the sidebar filters on, so a film's crew, a game still's
+  // source video and an art work's movement become the same shape the game tabs
+  // already understand. `groups` are the things the board reads as contact
+  // sheets: films on the Reference board, YouTube uploads on the Wukong board.
   function precomputeRef(item, i) {
-    const film = item.src === "film" ? state.refFilms[item.f] || null : null;
+    const group = item.f != null ? state.boardGroups[item.f] || null : null;
+    const isFilm = item.src === "film";
+    const isGame = item.src === "game";
     const clean = (arr) => [...new Set((arr || []).map((s) => String(s).trim()).filter(Boolean))];
-    const tags = film
+    const tags = isFilm
       ? {
-          director: clean(film.dir),
-          cinematographer: clean(film.dp),
-          designer: clean(film.pd),
-          genre: clean(film.gen),
-          country: clean(film.cty),
+          director: clean(group.dir),
+          cinematographer: clean(group.dp),
+          designer: clean(group.pd),
+          genre: clean(group.gen),
+          country: clean(group.cty),
         }
-      : {
-          artist: clean([item.cr]),
-          movement: clean([item.tag]),
-        };
-    const year = film ? yearOfText(film.y) : yearOfText(item.y);
+      : isGame
+        ? {
+            studio: clean([group.studio || item.cr || "Game Science"]),
+            channel: clean([group.ch]),
+          }
+        : {
+            artist: clean([item.cr]),
+            movement: clean([item.tag]),
+          };
+    const year = isFilm ? yearOfText(group.y) : yearOfText(item.y) || yearOfText(group && group.y);
     if (year) tags.decade = [String(Math.floor(year / 10) * 10)];
     // Scene facets come from tag_images.py: closed lists, so a phrase like
     // "train station" is one exact filter value instead of three loose words.
@@ -274,9 +329,13 @@
       if (framing.length) tags.framing = framing;
       if (sc.mood && sc.mood.length) tags.mood = sc.mood;
     }
-    const title = (film ? film.t : item.t) || "Untitled";
-    const creator = film ? tags.director[0] || "" : item.cr || "";
-    const ar = film ? ratioOf(film.ar) : ratioOf(item.ar);
+    const title = (isFilm || (isGame && group) ? group.t : item.t) || "Untitled";
+    const creator = isFilm
+      ? tags.director[0] || ""
+      : isGame
+        ? tags.studio[0] || ""
+        : item.cr || "";
+    const ar = isFilm ? ratioOf(group.ar) : ratioOf(item.ar);
     return {
       _ref: true,
       _i: i,
@@ -286,15 +345,22 @@
       _label: title,
       _date: year ? String(year) : "",
       _year: year,
-      _film: film,
+      _group: group,
       _item: item,
-      _page: film ? film.u : item.p,
+      _page: isFilm ? group.u : item.p,
       ch: creator,
       s: title,
       img: item.u,
-      t: item.u,
+      t: item.th || item.u,
       tags,
-      _hay: [title, creator, Object.values(tags).flat().join(" "), item.cap || "", year || ""]
+      _hay: [
+        title,
+        creator,
+        isGame ? "Black Myth: Wukong" : "",
+        Object.values(tags).flat().join(" "),
+        item.cap || "",
+        year || "",
+      ]
         .join(" ")
         .toLowerCase(),
     };
@@ -471,23 +537,23 @@
     apply();
   }
 
-  async function loadRef() {
+  async function loadBoardData(key) {
     const token = ++loadToken;
-    const d = await fetchRef();
+    const d = await fetchBoard(key);
     if (token !== loadToken) return;
-    state.game = "ref";
-    state.refFilms = d.films || [];
+    state.game = key;
+    state.boardGroups = d.groups || d.films || [];
     state.skins = (d.items || []).map(precomputeRef);
     state.uniqueCount = state.skins.length;
-    document.title = d.meta && d.meta.label ? `${d.meta.label} Board` : "Reference Board";
+    document.title = d.meta && d.meta.label ? `${d.meta.label} Reference` : "Reference Board";
     setSortLabels(true);
-    showBrowse("ref", d.meta || {});
+    showBrowse(key, d.meta || {});
     $("subbar").hidden = false;
     $("fYear").hidden = true;
     $("fYear").value = "";
     $("champstrip").hidden = true;
     buildRefSources(d.meta || {});
-    buildPanels([], REF_PANELS);
+    buildPanels([], BOARDS[key].panels);
     resetFilters();
     buildIndex();
     renderPanels();
@@ -502,8 +568,7 @@
     window.scrollTo(0, 0);
     const lib = LIBRARIES.find((l) => l.id === key);
     $("libName").textContent = (meta && meta.label) || (lib && lib.name) || "Reference";
-    $("q").placeholder =
-      key === "ref" ? "Search films, directors, artists, places\u2026" : "Search champions, skins, artists\u2026";
+    $("q").placeholder = (BOARDS[key] && BOARDS[key].placeholder) || "Search champions, skins, artists\u2026";
     updateHeaderCount();
     syncDrawerState();
   }
@@ -511,12 +576,17 @@
   function updateHeaderCount() {
     const n = state.uniqueCount || state.skins.length;
     const lib = LIBRARIES.find((l) => l.id === state.game);
-    const noun = state.game === "ref" || state.game === "lor" ? "pieces" : state.game === "lol" ? "splashes" : "cosmetics";
-    $("libCount").textContent = n
-      ? `${n.toLocaleString()} ${noun}`
-      : lib
-        ? `${lib.count.toLocaleString()} ${noun}`
-        : "";
+    const nouns = Object.hasOwn(BOARDS, state.game)
+      ? BOARDS[state.game].noun
+      : state.game === "lor"
+        ? ["piece", "pieces"]
+        : state.game === "lol"
+          ? ["splash", "splashes"]
+          : ["cosmetic", "cosmetics"];
+    const count = n || (lib && lib.count) || 0;
+    $("libCount").textContent = count
+      ? `${count.toLocaleString()} ${count === 1 ? nouns[0] : nouns[1]}`
+      : "";
   }
 
   function goHome() {
@@ -546,11 +616,11 @@
   }
 
   function showSkeleton(key) {
-    grid.classList.toggle("refgrid", key === "ref");
+    grid.classList.toggle("refgrid", Object.hasOwn(BOARDS, key));
     grid.innerHTML = "";
     empty.hidden = true;
     more.hidden = true;
-    const n = key === "ref" ? 8 : 6;
+    const n = Object.hasOwn(BOARDS, key) ? 8 : 6;
     for (let i = 0; i < n; i++) {
       const s = document.createElement("div");
       s.className = "skel";
@@ -562,8 +632,12 @@
   function buildRefSources(meta) {
     const host = $("refsrc");
     host.innerHTML = "";
+    // A board with one source needs no chip row: the whole gallery is that
+    // source. The Reference board has two and keeps its switch.
+    const sources = meta.sources || [];
+    if (sources.length <= 1) return;
     const total = (meta.counts && Object.values(meta.counts).reduce((a, b) => a + b, 0)) || 0;
-    const choices = [["", "All", total], ...(meta.sources || []).map(([id, label]) => [id, label, (meta.counts || {})[id] || 0])];
+    const choices = [["", "All", total], ...sources.map(([id, label]) => [id, label, (meta.counts || {})[id] || 0])];
     for (const [id, label, count] of choices) {
       const b = document.createElement("button");
       b.type = "button";
@@ -610,17 +684,15 @@
       state.refSrc = "";
       $("q").value = "";
     }
-    if (refmode()) {
+    if (boardmode()) {
       syncRefSources();
       $("grid").classList.add("refgrid");
     }
     closeLightbox();
   }
 
-  let loadToken = 0;
-
   async function load(key) {
-    if (key === "ref") return loadRef();
+    if (Object.hasOwn(BOARDS, key)) return loadBoardData(key);
     if (!Object.hasOwn(GAMES, key)) return;
     // Two quick clicks resolve out of order; only the last one may paint.
     const token = ++loadToken;
@@ -739,7 +811,7 @@
     const tags = {};
     for (const p of state.panels) if (p.chips) tags[p.kind] = new Map();
     state.items = {};
-    if (!refmode()) {
+    if (!boardmode()) {
       const champs = new Map();
       const themes = new Map();
       const artists = new Map();
@@ -988,7 +1060,7 @@
       if ($(`ps${p.id}`) && $(`ps${p.id}`).value.trim()) n++;
     }
     if (state.query.trim()) n++;
-    if (refmode() && state.refSrc) n++;
+    if (boardmode() && state.refSrc) n++;
     if ($("fYear").value) n++;
     if ($("fSort").value !== "new") n++;
     return n;
@@ -1023,7 +1095,7 @@
     const q = state.query.trim();
     if (q) p.set("q", q);
     else p.delete("q");
-    if (refmode() && state.refSrc) p.set("src", state.refSrc);
+    if (boardmode() && state.refSrc) p.set("src", state.refSrc);
     else p.delete("src");
     const sort = $("fSort").value;
     if (sort !== "new") p.set("sort", sort);
@@ -1049,7 +1121,7 @@
       $("q").value = q;
     }
     const src = p.get("src");
-    if (src && refmode()) {
+    if (src && boardmode()) {
       state.refSrc = src;
       syncRefSources();
     }
@@ -1072,7 +1144,7 @@
 
   function apply() {
     syncClear();
-    if (refmode()) return applyRef();
+    if (boardmode()) return applyRef();
     const year = $("fYear").value;
     const sort = $("fSort").value;
     const words = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1121,8 +1193,9 @@
 
   // The board filters like the game libraries (panels AND, values OR) plus one
   // free-text box over everything printed on the record, and a library chip.
-  // Film stills are grouped by film, so the wall reads as contact sheets and
-  // "newest first" means newest *film*, not the item with the most stills.
+  // Stills are grouped by their source video, so the wall reads as contact
+  // sheets and "newest first" means newest *source*, not the item with the most
+  // stills.
   function applyRef() {
     const words = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const sort = $("fSort").value;
@@ -1137,44 +1210,45 @@
 
     const groups = new Map();
     for (const s of list) {
-      const key = s._film || "paintings";
+      const key = s._group || "paintings";
       let group = groups.get(key);
       if (!group) {
-        group = { film: s._film || null, items: [] };
+        group = { group: s._group || null, items: [] };
         groups.set(key, group);
       }
       group.items.push(s);
     }
-    const films = [...groups.values()].filter((g) => g.film);
-    const rest = [...groups.values()].filter((g) => !g.film);
+    const grouped = [...groups.values()].filter((g) => g.group);
+    const rest = [...groups.values()].filter((g) => !g.group);
     const fy = (g) => {
-      const y = g.film ? yearOfText(g.film.y) : null;
+      const y = g.group ? yearOfText(g.group.y) : null;
       return y == null ? null : y;
     };
-    // Undated films go last in both directions rather than sorting as year 0.
-    const dated = films.filter((g) => fy(g) != null);
-    const undated = films.filter((g) => fy(g) == null);
+    // Undated sources go last in both directions rather than sorting as year 0.
+    const dated = grouped.filter((g) => fy(g) != null);
+    const undated = grouped.filter((g) => fy(g) == null);
     switch (sort) {
       case "old":
-        dated.sort((a, b) => fy(a) - fy(b) || a.film.t.localeCompare(b.film.t));
-        films.splice(0, films.length, ...dated, ...undated);
+        dated.sort((a, b) => fy(a) - fy(b) || a.group.t.localeCompare(b.group.t));
+        grouped.splice(0, grouped.length, ...dated, ...undated);
         break;
       case "az":
-        films.sort((a, b) => a.film.t.localeCompare(b.film.t));
+        grouped.sort((a, b) => a.group.t.localeCompare(b.group.t));
         break;
       case "za":
-        films.sort((a, b) => b.film.t.localeCompare(a.film.t));
+        grouped.sort((a, b) => b.group.t.localeCompare(a.group.t));
         break;
       default:
-        dated.sort((a, b) => fy(b) - fy(a) || a.film.t.localeCompare(b.film.t));
-        films.splice(0, films.length, ...dated, ...undated);
+        dated.sort((a, b) => fy(b) - fy(a) || a.group.t.localeCompare(b.group.t));
+        grouped.splice(0, grouped.length, ...dated, ...undated);
     }
     if (sort === "az" || sort === "za") {
       rest.sort((a, b) => a.items[0]._label.localeCompare(b.items[0]._label) * (sort === "az" ? 1 : -1));
     }
-    const ordered = [...films, ...rest];
+    const ordered = [...grouped, ...rest];
     state.refGroups = ordered;
     const flat = ordered.flatMap((g) => g.items);
+    const nouns = BOARDS[state.game].noun;
 
     state.filtered = flat;
     state.refRows = layoutRefRows(flat);
@@ -1184,7 +1258,7 @@
     const ep = empty.querySelector("p");
     if (ep) ep.textContent = "Nothing on the board matches that.";
     more.hidden = true;
-    $("refcount").textContent = `${flat.length.toLocaleString()} reference${flat.length === 1 ? "" : "s"}`;
+    $("refcount").textContent = `${flat.length.toLocaleString()} ${flat.length === 1 ? nouns[0] : nouns[1]}`;
     $("refcount").hidden = !state.query.trim() && !state.refSrc;
     $("drawerApply").textContent = `Show ${flat.length.toLocaleString()} ${flat.length === 1 ? "result" : "results"}`;
     writeFilterUrl();
@@ -1210,9 +1284,9 @@
     const rows = [];
     let i = 0;
     while (i < list.length) {
-      const film = list[i]._film;
+      const film = list[i]._group;
       let count = 1;
-      while (i + count < list.length && list[i + count]._film === film) count++;
+      while (i + count < list.length && list[i + count]._group === film) count++;
       if (film) rows.push({ type: "head", rec: list[i], count });
       let k = i;
       while (k < i + count) {
@@ -1241,7 +1315,7 @@
   }
 
   function renderStep() {
-    if (refmode()) return renderRefRows();
+    if (boardmode()) return renderRefRows();
     const next = Math.min(state.filtered.length, state.shown + STEP);
     for (let i = state.shown; i < next; i++) grid.appendChild(makeCard(state.filtered[i], i));
     state.shown = next;
@@ -1345,16 +1419,26 @@
   }
 
   function makeRefHead(row) {
-    const f = row.rec._film;
+    const g = row.rec._group;
     const el = document.createElement("div");
     el.className = "rgroup";
     const title = document.createElement("h3");
-    title.textContent = f.t;
+    title.textContent = g.t;
     const meta = document.createElement("span");
-    meta.textContent = [f.y, (f.dir || [])[0], `${row.count} still${row.count === 1 ? "" : "s"}`]
+    const by = (g.dir && g.dir[0]) || g.ch || "";
+    meta.textContent = [g.y, by, g.len, `${row.count} still${row.count === 1 ? "" : "s"}`]
       .filter(Boolean)
-      .join("  ·  ");
+      .join("  \u00b7  ");
     el.append(title, meta);
+    // A game still's group header links straight to the upload it was cut from.
+    if (row.rec._src === "game" && g.u) {
+      const a = document.createElement("a");
+      a.href = g.u;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "Watch source";
+      el.append(a);
+    }
     return el;
   }
 
@@ -1369,7 +1453,7 @@
 
     const img = document.createElement("img");
     img.loading = "lazy";
-    img.src = rec.img;
+    setThumb(img, rec.t, rec.img);
     img.alt = rec._label;
     card.appendChild(img);
 
@@ -1377,16 +1461,21 @@
     ov.className = "rov";
     const t = document.createElement("span");
     t.className = "rt";
-    t.textContent = rec._label;
     const sub = document.createElement("span");
     sub.className = "rs";
-    const f = rec._film;
-    sub.textContent = f
-      ? [rec.tags.director[0], f.y].filter(Boolean).join(" · ")
-      : [rec._item.cr, rec._item.y, rec._item.tag].filter(Boolean).join(" · ");
+    const group = rec._group;
+    const isGame = rec._src === "game";
+    if (isGame) {
+      // The frame's whole identity is where it sits in the upload.
+      t.textContent = timecode(rec._item.ts);
+      sub.textContent = (rec.tags.channel || []).join(", ");
+    } else if (!group) {
+      t.textContent = rec._label;
+      sub.textContent = [rec._item.cr, rec._item.y, rec._item.tag].filter(Boolean).join(" · ");
+    }
     // Film stills need no per-tile caption: the group header above them already
     // names the film, the year and the director.
-    if (!f) {
+    if (!group || isGame) {
       ov.append(t, sub);
       card.appendChild(ov);
     }
@@ -1542,53 +1631,74 @@
   // The board's detail view reuses the splash lightbox: same zoom lens, same
   // arrow keys. Only the metadata block and the title differ.
   function openRefLightbox(rec, idx, wasHidden) {
-    const f = rec._film;
+    const g = rec._group;
     const tg = rec.tags || {};
+    const isGame = rec._src === "game";
     $("lbName").textContent = rec._label;
-    $("lbChamp").textContent = (tg.director || []).join(", ") || (tg.artist || []).join(", ");
+    $("lbChamp").textContent = isGame
+      ? (tg.studio || []).join(", ")
+      : (tg.director || []).join(", ") || (tg.artist || []).join(", ");
     $("lbPos").textContent = `${idx + 1} / ${state.filtered.length.toLocaleString()}`;
 
+    const scene = [
+      "Scene",
+      [
+        ["Place", (tg.scene || []).join(", ")],
+        ["Light", (tg.atmosphere || []).join(", ")],
+        ["Mood", (tg.mood || []).join(", ")],
+      ],
+    ];
     const info = $("lbInfo");
-    const groups = f
+    const groups = isGame
       ? [
           [
-            "Film",
+            "Game",
             [
-              ["Director", (tg.director || []).join(", ")],
-              ["Cinematography", (tg.cinematographer || []).join(", ")],
-              ["Production design", (tg.designer || []).join(", ")],
-              ["Genre", (tg.genre || []).join(", ")],
-              ["Country", (tg.country || []).join(", ")],
-              ["Year", f.y],
-              ["Aspect", f.ar],
+              ["Title", rec._item.name || "Black Myth: Wukong"],
+              ["Studio", (tg.studio || []).join(", ")],
+              ["Released", rec._item.y],
+              ["Aspect", rec._item.ar ? `${rec._item.ar}:1` : ""],
             ],
           ],
           [
-            "Scene",
+            "Source frame",
             [
-              ["Place", (tg.scene || []).join(", ")],
-              ["Light", (tg.atmosphere || []).join(", ")],
-              ["Mood", (tg.mood || []).join(", ")],
+              ["Video", g && g.t],
+              ["Channel", g && g.ch],
+              ["Uploaded", g && g.up],
+              ["Length", g && g.len],
+              ["Timecode", timecode(rec._item.ts)],
             ],
           ],
+          scene,
         ]
-      : [
-          [
-            "Artwork",
+      : g
+        ? [
             [
-              ["Artist", (tg.artist || []).join(", ")],
-              ["Movement", (tg.movement || []).join(", ")],
-              ["Year", rec._item.y],
+              "Film",
+              [
+                ["Director", (tg.director || []).join(", ")],
+                ["Cinematography", (tg.cinematographer || []).join(", ")],
+                ["Production design", (tg.designer || []).join(", ")],
+                ["Genre", (tg.genre || []).join(", ")],
+                ["Country", (tg.country || []).join(", ")],
+                ["Year", g.y],
+                ["Aspect", g.ar],
+              ],
             ],
-          ],
-          [
-            "Scene",
+            scene,
+          ]
+        : [
             [
-              ["Place", (tg.scene || []).join(", ")],
-              ["Mood", (tg.mood || []).join(", ")],
+              "Artwork",
+              [
+                ["Artist", (tg.artist || []).join(", ")],
+                ["Movement", (tg.movement || []).join(", ")],
+                ["Year", rec._item.y],
+              ],
             ],
-          ],
-        ];
+            scene,
+          ];
     if (rec._item.cap) groups.push(["Caption", [["", rec._item.cap]]]);
     renderInfo(info, groups);
     if (rec._page) {
@@ -1599,7 +1709,8 @@
       a.href = rec._page;
       a.target = "_blank";
       a.rel = "noopener";
-      a.textContent = f ? "film-grab.com" : "imaginemore.art";
+      // The watch URL already ends in &t=<seconds>, so this lands on the frame.
+      a.textContent = isGame ? `Jump to ${timecode(rec._item.ts)} on YouTube` : g ? "film-grab.com" : "imaginemore.art";
       dd.appendChild(a);
       info.append(dt, dd);
     }
@@ -1715,7 +1826,7 @@
   function readUrl() {
     const p = new URLSearchParams(location.search);
     const game = p.get("game");
-    const known = game === "ref" || (game && Object.hasOwn(GAMES, game));
+    const known = game && (Object.hasOwn(BOARDS, game) || Object.hasOwn(GAMES, game));
     return {
       game: known ? game : null,
       champ: p.get("champ"),
@@ -1734,7 +1845,7 @@
       p.set("champ", champ);
       p.set("skin", skin);
     }
-    if (state.game === "ref" && state.lbIdx >= 0) p.set("r", state.filtered[state.lbIdx]._key);
+    if (boardmode() && state.lbIdx >= 0) p.set("r", state.filtered[state.lbIdx]._key);
     history.replaceState(null, "", `${location.pathname}?${p}`);
   }
 
@@ -1744,7 +1855,7 @@
       load(u.game).catch((e) => toast("Failed to load data: " + e.message));
       return;
     }
-    const idx = refmode()
+    const idx = boardmode()
       ? u.ref
         ? state.filtered.findIndex((s) => s._key === u.ref)
         : -1
@@ -1829,7 +1940,7 @@
     state.query = "";
     $("q").value = "";
     state.refSrc = "";
-    if (refmode()) syncRefSources();
+    if (boardmode()) syncRefSources();
     syncChampStrip();
     renderPanels();
     apply();
@@ -2024,7 +2135,7 @@
   // already on screen are re-rendered to keep the reader roughly in place.
   let refResizeTimer = 0;
   window.addEventListener("resize", () => {
-    if (!refmode()) return;
+    if (!boardmode()) return;
     clearTimeout(refResizeTimer);
     refResizeTimer = setTimeout(() => {
       const keep = state.shown;
