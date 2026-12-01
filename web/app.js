@@ -31,6 +31,11 @@
     { kind: "atmosphere", label: "Light & weather", chips: true },
     { kind: "framing", label: "Framing", chips: true },
     { kind: "mood", label: "Mood", chips: true },
+    { kind: "subject", label: "Subject", chips: true },
+    { kind: "action", label: "Action", chips: true },
+    { kind: "objects", label: "Objects", chips: true },
+    { kind: "colors", label: "Colors", chips: true },
+    { kind: "age", label: "Age", chips: true },
   ];
   // A board is a catalogue of stills grouped by their source, not a game: the
   // Reference board groups film stills by film, the Wukong board groups frames
@@ -55,9 +60,23 @@
         { kind: "atmosphere", label: "Light & weather", chips: true },
         { kind: "framing", label: "Framing", chips: true },
         { kind: "mood", label: "Mood", chips: true },
+        { kind: "subject", label: "Subject", chips: true },
+        { kind: "action", label: "Action", chips: true },
+        { kind: "objects", label: "Objects", chips: true },
+        { kind: "colors", label: "Colors", chips: true },
+        { kind: "age", label: "Age", chips: true },
       ],
     },
   };
+  // The global search loads every catalogue at once. `kind` decides which
+  // record shape to read: game skins or a still board.
+  const GLOBAL_LIBS = [
+    { key: "lol", label: "League of Legends", kind: "skins" },
+    { key: "wr", label: "Wild Rift", kind: "skins" },
+    { key: "lor", label: "Legends of Runeterra", kind: "skins" },
+    { key: "wukong", label: "Black Myth: Wukong", kind: "board" },
+    { key: "ref", label: "Reference", kind: "board" },
+  ];
   // The scene facets every tagged image gets, whether it is a film still, a
   // painting or a splash. build_data.py writes the same names into a game's
   // meta.tagGroups, so both sides of the app read them the same way.
@@ -67,6 +86,11 @@
     ["atmosphere", "Light & weather"],
     ["framing", "Framing"],
     ["mood", "Mood"],
+    ["subject", "Subject"],
+    ["action", "Action"],
+    ["objects", "Objects"],
+    ["colors", "Colors"],
+    ["age", "Age"],
   ];
   // Reference rows are sized to the container, so they need the width the grid
   // actually has and a target row height rather than a fixed column count.
@@ -129,6 +153,7 @@
     game: null,
     view: "home",
     query: "",
+    partialSearch: false,
     density: localStorage.getItem(DENSITY_KEY) || "m",
     board: loadBoard(),
     skins: [],
@@ -143,6 +168,11 @@
     refSrc: "",
     refQuery: "",
     refRows: [],
+    gIndex: null,
+    gLoading: null,
+    gLib: "",
+    gResults: [],
+    gShown: 0,
   };
   // Guards a slow library load from painting after a newer one: board and game
   // catalogues share the counter.
@@ -176,14 +206,16 @@
 
   const yearOf = (rec) => (rec._date && /^\d{4}/.test(rec._date) ? parseInt(rec._date.slice(0, 4), 10) : null);
 
-  function precompute(rec, i) {
+  function precompute(rec, i, gameKey = state.game) {
     rec._i = i;
-    rec._key = `${state.game}:${rec.ch}:${rec.s}`;
+    rec._key = `${gameKey}:${rec.ch}:${rec.s}`;
     rec._label = skinLabel(rec);
     const rOk = rec.r && /^\d{4}-\d{2}-\d{2}$/.test(rec.r);
     rec._date = rec.d || (rOk ? rec.r : null) || null;
     rec._year = yearOf(rec);
-    // One haystack per record so the search box stays a substring scan.
+    // One haystack per record so the search box stays a substring scan. Raw
+    // scene facets are included too: keywords, objects and the mood sentence
+    // are search-only fields, not sidebar groups.
     rec._hay = [
       rec.ch,
       rec.s,
@@ -191,6 +223,7 @@
       (rec.set || []).join(" "),
       (rec.art || []).join(" "),
       Object.values(rec.tags || {}).flat().join(" "),
+      Object.values(rec.sc || {}).flat().join(" "),
       rec.cap || "",
     ]
       .join(" ")
@@ -293,8 +326,8 @@
   // source video and an art work's movement become the same shape the game tabs
   // already understand. `groups` are the things the board reads as contact
   // sheets: films on the Reference board, YouTube uploads on the Wukong board.
-  function precomputeRef(item, i) {
-    const group = item.f != null ? state.boardGroups[item.f] || null : null;
+  function precomputeRef(item, i, groups = state.boardGroups) {
+    const group = item.f != null ? groups[item.f] || null : null;
     const isFilm = item.src === "film";
     const isGame = item.src === "game";
     const clean = (arr) => [...new Set((arr || []).map((s) => String(s).trim()).filter(Boolean))];
@@ -328,6 +361,11 @@
       const framing = [...(sc.people && sc.people !== "none" ? [sc.people] : []), ...(sc.shot ? [sc.shot] : [])];
       if (framing.length) tags.framing = framing;
       if (sc.mood && sc.mood.length) tags.mood = sc.mood;
+      if (sc.subject) tags.subject = [sc.subject];
+      if (sc.action) tags.action = [sc.action];
+      if (sc.objects && sc.objects.length) tags.objects = sc.objects;
+      if (sc.colors && sc.colors.length) tags.colors = sc.colors;
+      if (sc.age && sc.age !== "none" && sc.age !== "unknown") tags.age = [sc.age];
     }
     const title = (isFilm || (isGame && group) ? group.t : item.t) || "Untitled";
     const creator = isFilm
@@ -358,6 +396,7 @@
         creator,
         isGame ? "Black Myth: Wukong" : "",
         Object.values(tags).flat().join(" "),
+        Object.values(item.sc || {}).flat().join(" "),
         item.cap || "",
         year || "",
       ]
@@ -543,7 +582,7 @@
     if (token !== loadToken) return;
     state.game = key;
     state.boardGroups = d.groups || d.films || [];
-    state.skins = (d.items || []).map(precomputeRef);
+    state.skins = (d.items || []).map((item, i) => precomputeRef(item, i));
     state.uniqueCount = state.skins.length;
     document.title = d.meta && d.meta.label ? `${d.meta.label} Reference` : "Reference Board";
     setSortLabels(true);
@@ -592,6 +631,7 @@
   function goHome() {
     closeLightbox();
     closeDrawer();
+    closeGlobal();
     state.view = "home";
     state.query = "";
     $("q").value = "";
@@ -607,6 +647,7 @@
 
   function openLibrary(key) {
     if (!key) return;
+    closeGlobal();
     state.query = "";
     $("q").value = "";
     // Show the library shell at once; a 13 MB reference file takes a moment.
@@ -699,7 +740,7 @@
     const d = await fetchGame(key);
     if (token !== loadToken) return;
     state.game = key;
-    state.skins = d.skins.map(precompute);
+    state.skins = d.skins.map((rec, i) => precompute(rec, i));
     const dupes = (await fetchDupes())[key] || {};
     collapseVariants(dupes);
     // Each game crops artwork to its own native ratio; the CSS reads this.
@@ -1151,16 +1192,20 @@
 
     // Within a panel the values are alternatives (OR); across panels every
     // chosen panel has to match (AND), so Kind=Monster + Vibe=Cute works.
-    let list = state.skins.filter((s) => {
+    const base = state.skins.filter((s) => {
       if (s._dup) return false;
       for (const p of state.panels) {
         const sel = state.sel[p.kind];
         if (sel.size && !matches(s, p.kind, sel)) return false;
       }
       if (year && String(s._year) !== year) return false;
-      if (words.length && !words.every((w) => s._hay.includes(w))) return false;
       return true;
     });
+    // Exact search first: every word has to appear. If that finds nothing, fall
+    // back to any word, so a half-remembered query still surfaces the record.
+    const strict = words.length ? base.filter((s) => words.every((w) => s._hay.includes(w))) : base;
+    state.partialSearch = words.length > 0 && strict.length === 0;
+    let list = strict.length || !words.length ? strict : base.filter((s) => words.some((w) => s._hay.includes(w)));
 
     const cmpDate = (a, b) => {
       if (a === b) return 0;
@@ -1199,14 +1244,17 @@
   function applyRef() {
     const words = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const sort = $("fSort").value;
-    const list = state.skins.filter((s) => {
+    const base = state.skins.filter((s) => {
       if (state.refSrc && s._src !== state.refSrc) return false;
       for (const p of state.panels) {
         const sel = state.sel[p.kind];
         if (sel.size && !matches(s, p.kind, sel)) return false;
       }
-      return !words.length || words.every((w) => s._hay.includes(w));
+      return true;
     });
+    const strict = words.length ? base.filter((s) => words.every((w) => s._hay.includes(w))) : base;
+    state.partialSearch = words.length > 0 && strict.length === 0;
+    const list = strict.length || !words.length ? strict : base.filter((s) => words.some((w) => s._hay.includes(w)));
 
     const groups = new Map();
     for (const s of list) {
@@ -1266,6 +1314,232 @@
     $("drawerApply").textContent = `Show ${flat.length.toLocaleString()} ${flat.length === 1 ? "result" : "results"}`;
     writeFilterUrl();
     renderStep();
+  }
+
+  // --- Global search --------------------------------------------------------
+  // One index over every catalogue, built on first open. Records keep a target
+  // so a result can open the exact library and lightbox, not just a lookalike.
+  async function loadGlobalIndex() {
+    if (state.gIndex) return state.gIndex;
+    if (state.gLoading) return state.gLoading;
+    state.gLoading = (async () => {
+      const [lol, wr, lor, wukong, ref] = await Promise.all([
+        fetchGame("lol"),
+        fetchGame("wr"),
+        fetchGame("lor"),
+        fetchBoard("wukong"),
+        fetchBoard("ref"),
+      ]);
+      const out = [];
+      const addSkins = (game, label, d) => {
+        for (let i = 0; i < (d.skins || []).length; i++) {
+          const r = precompute(d.skins[i], i, game);
+          out.push({
+            lib: game,
+            libLabel: label,
+            label: `${r.ch} - ${r._label}`,
+            sub: [(r.set || [])[0], (r.art || [])[0]].filter(Boolean).join(" \u00b7 "),
+            img: r.img,
+            thumb: r.t,
+            hay: r._hay,
+            target: { game, champ: r.ch, skin: r.s },
+          });
+        }
+      };
+      const addBoard = (key, label, d) => {
+        const groups = d.groups || d.films || [];
+        for (let i = 0; i < (d.items || []).length; i++) {
+          const r = precomputeRef(d.items[i], i, groups);
+          out.push({
+            lib: key,
+            libLabel: label,
+            label: r._label,
+            sub: [r.ch, r._date].filter(Boolean).join(" \u00b7 "),
+            img: r.img,
+            thumb: r.t,
+            hay: r._hay,
+            target: { board: key, key: r._key },
+          });
+        }
+      };
+      addSkins("lol", "League of Legends", lol);
+      addSkins("wr", "Wild Rift", wr);
+      addSkins("lor", "Legends of Runeterra", lor);
+      addBoard("wukong", "Black Myth: Wukong", wukong);
+      addBoard("ref", "Reference", ref);
+      state.gIndex = out;
+      state.gLoading = null;
+      return out;
+    })();
+    return state.gLoading;
+  }
+
+  // Every word that appears scores; records with all words and a label hit
+  // outrank records with one stray word. This is deliberately not strict: a
+  // half-remembered query should still surface something.
+  function scoreGlobal(rec, words, phrase) {
+    let hits = 0;
+    let score = 0;
+    for (const w of words) {
+      if (rec.hay.includes(w)) {
+        hits++;
+        score += 1;
+      }
+    }
+    if (!hits) return 0;
+    if (hits === words.length) score += 5;
+    if (phrase.length > 1 && rec.hay.includes(phrase)) score += 6;
+    const label = rec.label.toLowerCase();
+    for (const w of words) if (label.includes(w)) score += 2;
+    return score;
+  }
+
+  function globalMatches(q) {
+    const words = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const phrase = words.join(" ");
+    const scored = [];
+    for (const rec of state.gIndex || []) {
+      if (state.gLib && rec.lib !== state.gLib) continue;
+      const score = scoreGlobal(rec, words, phrase);
+      if (score) scored.push({ rec, score });
+    }
+    scored.sort((a, b) => b.score - a.score || a.rec.label.localeCompare(b.rec.label));
+    return scored.map((x) => x.rec);
+  }
+
+  function renderGlobalLibs() {
+    const host = $("gallLibs");
+    host.innerHTML = "";
+    const counts = new Map();
+    for (const r of state.gIndex || []) counts.set(r.lib, (counts.get(r.lib) || 0) + 1);
+    const choices = [["", "All", state.gIndex ? state.gIndex.length : 0]]
+      .concat(GLOBAL_LIBS.map((l) => [l.key, l.label, counts.get(l.key) || 0]));
+    for (const [key, label, n] of choices) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.lib = key;
+      b.textContent = label;
+      const c = document.createElement("span");
+      c.className = "n";
+      c.textContent = n.toLocaleString();
+      b.append(c);
+      b.classList.toggle("on", state.gLib === key);
+      b.addEventListener("click", () => {
+        state.gLib = key;
+        renderGlobalLibs();
+        renderGlobal();
+      });
+      host.appendChild(b);
+    }
+  }
+
+  function globalCard(res) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "gcard";
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    setThumb(img, thumbAt(res.thumb || res.img, 360), res.img);
+    img.alt = res.label;
+    const meta = document.createElement("span");
+    meta.className = "gmeta";
+    const lib = document.createElement("span");
+    lib.className = "glib";
+    lib.textContent = res.libLabel;
+    const label = document.createElement("span");
+    label.className = "glabel";
+    label.textContent = res.label;
+    const sub = document.createElement("span");
+    sub.className = "gsub";
+    sub.textContent = res.sub || "";
+    meta.append(lib, label, sub);
+    b.append(img, meta);
+    b.addEventListener("click", () => openGlobalResult(res));
+    return b;
+  }
+
+  function renderGlobalStep() {
+    const host = $("gallGrid");
+    const next = Math.min(state.gResults.length, state.gShown + 60);
+    for (let i = state.gShown; i < next; i++) host.appendChild(globalCard(state.gResults[i]));
+    state.gShown = next;
+    $("gallMore").hidden = state.gShown >= state.gResults.length;
+  }
+
+  function renderGlobal() {
+    const q = $("gallQ").value.trim();
+    const status = $("gallStatus");
+    if (!q) {
+      $("gallGrid").innerHTML = "";
+      $("gallMore").hidden = true;
+      status.textContent = state.gIndex
+        ? `Search ${state.gIndex.length.toLocaleString()} records across ${GLOBAL_LIBS.length} libraries.`
+        : "Loading every library\u2026";
+      return;
+    }
+    state.gResults = globalMatches(q);
+    state.gShown = 0;
+    $("gallGrid").innerHTML = "";
+    const total = state.gResults.length;
+    const libs = new Set(state.gResults.map((r) => r.lib)).size;
+    status.textContent = total
+      ? `${total.toLocaleString()} match${total === 1 ? "" : "es"} in ${libs} librar${libs === 1 ? "y" : "ies"}`
+      : "No match. Try fewer or broader words.";
+    renderGlobalStep();
+  }
+
+  async function openGlobal(q = "") {
+    const el = $("gall");
+    if (!el.hidden) return;
+    el.hidden = false;
+    document.body.style.overflow = "hidden";
+    $("gallQ").value = q;
+    $("gallQ").focus();
+    renderGlobalLibs();
+    renderGlobal();
+    if (!state.gIndex) {
+      try {
+        await loadGlobalIndex();
+      } catch (e) {
+        $("gallStatus").textContent = "Could not load every library: " + e.message;
+        return;
+      }
+      renderGlobalLibs();
+      renderGlobal();
+    }
+  }
+
+  function closeGlobal() {
+    const el = $("gall");
+    if (el.hidden) return;
+    el.hidden = true;
+    document.body.style.overflow = lb.hidden ? "" : "hidden";
+  }
+
+  async function openGlobalResult(res) {
+    closeGlobal();
+    try {
+      if (res.target.board) {
+        await loadBoardData(res.target.board);
+        const idx = state.filtered.findIndex((s) => s._key === res.target.key);
+        if (idx >= 0) openLightbox(idx);
+      } else {
+        await load(res.target.game);
+        let idx = state.filtered.findIndex((s) => s.ch === res.target.champ && s.s === res.target.skin);
+        if (idx < 0) {
+          // A byte-identical duplicate is hidden behind its primary card.
+          const target = state.skins.find((s) => s.ch === res.target.champ && s.s === res.target.skin);
+          if (target && target._dup) {
+            const primary = state.skins.find((p) => p._also && p._also.includes(target));
+            if (primary) idx = state.filtered.findIndex((s) => s._key === primary._key);
+          }
+        }
+        if (idx >= 0) openLightbox(idx);
+      }
+    } catch (e) {
+      toast("Failed to open: " + e.message);
+    }
   }
 
   // Justified rows: each row is filled until the images would be shorter than
@@ -1835,6 +2109,7 @@
       champ: p.get("champ"),
       skin: p.get("skin"),
       ref: p.get("r"),
+      all: p.get("all"),
     };
   }
 
@@ -1844,6 +2119,7 @@
     p.delete("champ");
     p.delete("skin");
     p.delete("r");
+    p.delete("all");
     if (champ && skin) {
       p.set("champ", champ);
       p.set("skin", skin);
@@ -2066,14 +2342,28 @@
 
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      const seed = state.view === "home" ? $("gqHome").value : state.query;
+      openGlobal($("gall").hidden ? seed : $("gallQ").value);
+      return;
+    }
     if (e.key === "/" && !typing && state.view === "browse") {
       e.preventDefault();
       $("q").focus();
+    }
+    if (e.key === "/" && !typing && state.view === "home") {
+      e.preventDefault();
+      $("gqHome").focus();
     }
     if ((e.key === "b" || e.key === "B") && !typing && state.view === "browse") {
       e.preventDefault();
       if (board.classList.contains("open")) closeBoard();
       else openBoard();
+    }
+    if (e.key === "Escape" && !$("gall").hidden) {
+      closeGlobal();
+      return;
     }
     if (e.key === "Escape" && lb.hidden) {
       if (drawer.classList.contains("open")) closeDrawer();
@@ -2119,6 +2409,31 @@
     b.addEventListener("click", () => openLibrary(b.dataset.lib));
   }
   $("backHome").addEventListener("click", goHome);
+
+  // Global search: home field, topbar button, Ctrl+K, and the overlay itself.
+  const gqHome = $("gqHome");
+  const runHomeSearch = () => openGlobal(gqHome.value.trim());
+  $("gqHomeBtn").addEventListener("click", runHomeSearch);
+  gqHome.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runHomeSearch();
+    }
+  });
+  $("gsearchBtn").addEventListener("click", () => openGlobal(state.query || ""));
+  $("gallClose").addEventListener("click", closeGlobal);
+  $("gall").addEventListener("click", (e) => {
+    if (e.target === $("gall")) closeGlobal();
+  });
+  $("gallMore").addEventListener("click", renderGlobalStep);
+  let gRaf = 0;
+  $("gallQ").addEventListener("input", () => {
+    if (gRaf) return;
+    gRaf = requestAnimationFrame(() => {
+      gRaf = 0;
+      renderGlobal();
+    });
+  });
 
   const lbInfoBtn = $("lbInfoBtn");
   lbInfoBtn.addEventListener("click", () => {
@@ -2383,11 +2698,15 @@
   });
 
   // Deep link: ?game=wr&champ=Jinx&skin=Project lands straight in that library.
-  const start = readUrl().game;
-  if (start) {
-    load(start)
+  // ?all=wolf opens the cross-library search with that query.
+  const startUrl = readUrl();
+  if (startUrl.game) {
+    load(startUrl.game)
       .then(syncUrl)
       .catch((e) => { toast("Failed to load data: " + e.message); });
+  } else if (startUrl.all != null) {
+    state.view = "home";
+    openGlobal(startUrl.all).catch((e) => toast("Failed to load search: " + e.message));
   } else {
     state.view = "home";
   }

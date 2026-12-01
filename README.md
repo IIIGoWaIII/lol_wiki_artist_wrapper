@@ -33,11 +33,13 @@ TFT sits out because its sets reuse League artwork. Everything else the wiki lis
 
 The home screen is a library chooser. Pick one and the browse view loads its catalogue, sorted newest first.
 
-The filter drawer is built from what each catalogue declares, so its panels change with the library. Game libraries get Champions, Themes and Artists, then Vibes, Kind, Species, Gender, Region, Class and five scene groups from the vision pass. The reference board swaps those for Directors, Cinematographers, Production designers, Genres, Countries, Artists, Movements, Decades and the same scene groups.
+The filter drawer is built from what each catalogue declares, so its panels change with the library. Game libraries get Champions, Themes and Artists, then Vibes, Kind, Species, Gender, Region, Class and the vision groups: Scenes, Setting, Light & weather, Framing, Mood, Subject, Action, Objects, Colors and Age. The reference board swaps the wiki groups for Directors, Cinematographers, Production designers, Genres, Countries, Artists, Movements and Decades, and keeps the same vision groups.
 
 Every panel has its own search box. Commas work, so `briar, lux` lists both champions. Select all and Clear act on the whole panel, and Only selected hides everything except your picks. Panels combine as AND and values within a panel as OR, so Kind: Monster with Vibes: Cute finds the cute monsters. Game libraries also get a release year filter at the bottom of the drawer.
 
-The search box covers every printed field: champion, skin, theme, artist, director, place, mood and the generated caption. Every word has to match, so more words mean fewer results.
+The search box covers every printed field: champion, skin, theme, artist, director, place, mood, the generated caption and the free-form vision fields. Every word has to match; when nothing matches all of them, the search falls back to records that match any word, so a half-remembered query still surfaces something.
+
+Press `Ctrl+K` or the `All` button in the search box to search every library at once. The global search loads the game catalogues, the Wukong board and the Reference board into one index, ranks by phrase and label hits, and opens the exact record in its own library and viewer. Library chips filter the results. `?all=wolf` links to the same search.
 
 The champion strip along the top of a game library is quicker than opening the panel when you already know the champion you want.
 
@@ -56,6 +58,7 @@ Reference stills sit in justified rows, one contact sheet per film, with a heade
 | Key | Action |
 | --- | --- |
 | `/` | Focus search |
+| `Ctrl+K` | Search every library |
 | `b` | Toggle the board |
 | `s` | Save the open image to the board |
 | `i` | Show or hide viewer details |
@@ -190,13 +193,22 @@ Species, gender, region and class are champion-level, so every skin of a champio
 
 Vibes are editorial, not wiki data. `VIBES` maps each skin line to a look, with `CHAMP_VIBES` as the fallback for Originals and art that predates skin lines. Any skin line missing from `VIBES` is printed during the build, so the gap shows up instead of the skin quietly losing its tags.
 
-Scene facets come from a vision pass over the images themselves. `tag_images.py` sends batches to the local `opencode` CLI and asks for a closed vocabulary of `place`, `setting`, `light`, `weather`, `people`, `shot` and `mood`, plus a one-line caption. The closed list matters: free-form keywords split into "railway station", "station platform" and "train platform", and the filters stop agreeing with each other.
+Scene facets come from a vision pass over the images themselves. `tag_images.py` sends batches to the local `opencode` CLI and asks for a closed vocabulary of `place`, `setting`, `light`, `weather`, `people`, `shot`, `mood`, `age` and `colors`, plus free-form `subject`, `action`, `objects` and `keywords`, a `mood_note` sentence and a caption. The closed lists keep filters agreeing with each other; the free-form fields give search more edges, so "wolf", "gold", "elderly" or "snarling" can hit a record even when the sidebar has no panel for them.
 
-`tagmerge.py` flattens the raw facets into the five sidebar groups. Place becomes Scenes, light and weather become Light & weather, people and shot become Framing, and mood stays Mood. The raw facets and caption stay on each record for the detail view, and the caption is searchable.
+| Field | Kind | Used for |
+| --- | --- | --- |
+| `place`, `setting`, `light`, `weather`, `people`, `shot`, `mood`, `age`, `colors` | Closed vocabulary | Sidebar panels and filters |
+| `subject`, `action`, `objects`, `keywords` | Free-form | Search only |
+| `mood_note` | One sentence | Search and detail view |
+| `caption` | One sentence | Search and detail view |
+
+`tagmerge.py` flattens the raw facets into the sidebar groups. Place becomes Scenes, light and weather become Light & weather, people and shot become Framing, and mood, subject, action, objects, colors and age each get their own panel. The raw facets, mood sentence, keywords and caption stay on each record for the detail view and the search haystack.
 
 ```powershell
 python tag_images.py reference            # every reference image
+python tag_images.py wukong               # the Wukong board
 python tag_images.py skins --game lol     # one game's splashes
+python tag_images.py skins --force        # re-tag with the current schema
 python tag_images.py reference --limit 40 --dry   # pilot
 python tag_images.py all --aggregate-only  # rebuild tags.json from cache
 python tagmerge.py                        # merge tags.json into the catalogues

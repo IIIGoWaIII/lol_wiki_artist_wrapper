@@ -24,6 +24,11 @@ GROUPS = [
     ["atmosphere", "Light & weather"],
     ["framing", "Framing"],
     ["mood", "Mood"],
+    ["subject", "Subject"],
+    ["action", "Action"],
+    ["objects", "Objects"],
+    ["colors", "Colors"],
+    ["age", "Age"],
 ]
 
 
@@ -40,12 +45,18 @@ def groups(tags: dict) -> dict[str, list[str]]:
     weather = list(tags.get("weather") or [])
     people = tags.get("people")
     shot = tags.get("shot")
+    age = tags.get("age")
     out = {
         "scene": list(tags.get("place") or []),
         "setting": [tags["setting"]] if tags.get("setting") not in (None, "unknown") else [],
         "atmosphere": light + weather,
         "framing": ([people] if people and people != "none" else []) + ([shot] if shot else []),
         "mood": list(tags.get("mood") or []),
+        "subject": [tags["subject"]] if tags.get("subject") else [],
+        "action": [tags["action"]] if tags.get("action") else [],
+        "objects": list(tags.get("objects") or []),
+        "colors": list(tags.get("colors") or []),
+        "age": [age] if age not in (None, "none", "unknown") else [],
     }
     return {k: v for k, v in out.items() if v}
 

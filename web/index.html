@@ -21,6 +21,10 @@
     <div class="chooser-head">
       <h1>Choose a library</h1>
     </div>
+    <div class="gsearch-home">
+      <input id="gqHome" type="search" autocomplete="off" spellcheck="false" placeholder="Search every library: champions, skins, films, paintings, game stills…" aria-label="Search all libraries">
+      <button type="button" id="gqHomeBtn">Search all</button>
+    </div>
     <div class="cards" id="libCards"></div>
   </main>
 </div>
@@ -36,6 +40,7 @@
     <div class="searchwrap">
       <svg class="searchglyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search art, champions, artists…" aria-label="Search">
+      <button type="button" id="gsearchBtn" class="gall-btn" title="Search all libraries (Ctrl+K)" aria-label="Search all libraries">All</button>
       <button type="button" id="qClear" class="qclear" hidden aria-label="Clear search">&#215;</button>
     </div>
     <select id="fSort" title="Sort" aria-label="Sort">
@@ -144,6 +149,23 @@
 </div>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- Global search ---------------------------------------------------------- -->
+<div id="gall" hidden role="dialog" aria-modal="true" aria-labelledby="gallTitle">
+  <div class="gall-panel">
+    <header class="gall-head">
+      <div class="gall-titlerow">
+        <h2 id="gallTitle">Search all libraries</h2>
+        <button type="button" id="gallClose" class="icon-btn" aria-label="Close search">&#215;</button>
+      </div>
+      <input id="gallQ" type="search" autocomplete="off" spellcheck="false" placeholder="Search champions, skins, films, paintings, game stills…" aria-label="Search all libraries">
+      <div id="gallLibs" class="gall-libs" role="group" aria-label="Library"></div>
+    </header>
+    <div id="gallStatus" aria-live="polite"></div>
+    <main id="gallGrid"></main>
+    <button type="button" id="gallMore" hidden>Show more</button>
+  </div>
+</div>
 
 <script src="app.js"></script>
 </body>

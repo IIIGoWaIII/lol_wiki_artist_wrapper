@@ -75,11 +75,20 @@ VOCAB = {
         "low key", "fog", "harsh sun", "soft light", "colored light",
     ],
     "weather": ["clear", "rain", "snow", "fog", "storm", "dust", "smoke", "haze"],
-    "people": ["none", "single", "few", "crowd"],
+    "people": ["none", "single", "two", "few", "crowd"],
     "shot": ["close-up", "portrait", "full body", "wide", "landscape", "detail", "overhead"],
     "mood": [
         "calm", "tense", "melancholic", "romantic", "violent", "awe", "eerie", "joyful",
         "lonely", "ominous", "playful", "epic", "solemn", "grief", "ecstatic", "weary",
+    ],
+    "age": [
+        "child", "teen", "young adult", "adult", "middle-aged", "elderly", "mixed",
+        "none", "unknown",
+    ],
+    "colors": [
+        "black", "white", "gray", "red", "crimson", "orange", "amber", "yellow", "gold",
+        "green", "teal", "cyan", "blue", "navy", "purple", "violet", "pink", "magenta",
+        "brown", "tan", "beige", "silver", "copper", "multicolor",
     ],
 }
 
@@ -89,17 +98,28 @@ Each object has exactly these keys:
   "setting": "interior" | "exterior" | "both" | "unknown"
   "light": array of 1-3 short lowercase phrases
   "weather": array of 0-2 short lowercase phrases
-  "people": "none" | "single" | "few" | "crowd"
+  "people": "none" | "single" | "two" | "few" | "crowd"
   "shot": "close-up" | "portrait" | "full body" | "wide" | "landscape" | "detail" | "overhead"
   "mood": array of 1-3 short lowercase words
+  "subject": 1-5 word lowercase phrase naming the main thing in frame
+  "action": 1-5 word lowercase phrase naming what the subject is doing, "" if still
+  "objects": array of 0-8 short lowercase phrases naming visible objects
+  "colors": array of 1-5 dominant colours, preferably from the colour list
+  "age": "child" | "teen" | "young adult" | "adult" | "middle-aged" | "elderly" | "mixed" | "none" | "unknown"
+  "mood_note": one sentence, max 20 words, describing the emotional read
+  "keywords": array of 5-10 lowercase search terms, including synonyms and specifics
   "caption": one factual sentence, max 18 words, no proper nouns, no camera or film jargon
 
 Vocabulary (prefer these exact words; a close equivalent only when nothing fits):
 __VOCAB__
 
-Judge only what is visible. For abstracts, textures and skies use empty place,
-"unknown" setting and "detail" shot instead of guessing. No markdown, no commentary,
-no code fences: the array must parse as JSON."""
+Search quality matters more than brevity: name the objects a viewer could search
+for (weapons, animals, architecture, clothing, props), the colours that dominate,
+and the age read of any people. Fill what is visible and leave a field empty or
+"" when it does not apply. Do not invent detail you cannot see. For abstracts,
+textures and skies use empty place, "unknown" setting and "detail" shot instead
+of guessing. No markdown, no commentary, no code fences: the array must parse as
+JSON."""
 
 
 def prompt_for(n: int) -> str:
@@ -287,8 +307,19 @@ def run_batch(batch: list[dict], model: str, timeout: int) -> tuple[list[dict], 
 
 def clean_row(row: dict) -> dict:
     def arr(v, allowed=None, limit=3):
-        vals = [str(x).strip().lower() for x in (v or []) if str(x).strip()][:limit]
-        return [x for x in vals if allowed is None or x in allowed]
+        vals = [re.sub(r"\s+", " ", str(x)).strip().lower() for x in (v or []) if str(x).strip()]
+        vals = [x for x in vals if x and (allowed is None or x in allowed)]
+        return list(dict.fromkeys(vals))[:limit]
+
+    def phrase(v, limit=5):
+        if isinstance(v, (list, tuple)):
+            v = " ".join(str(x) for x in v)
+        return " ".join(re.sub(r"\s+", " ", str(v or "")).strip().lower().split()[:limit])
+
+    def sentence(v, limit=24):
+        if isinstance(v, (list, tuple)):
+            v = " ".join(str(x) for x in v)
+        return " ".join(re.sub(r"\s+", " ", str(v or "")).strip().split()[:limit])
 
     out = {
         "place": arr(row.get("place"), VOCAB["place"]),
@@ -298,14 +329,25 @@ def clean_row(row: dict) -> dict:
         "people": str(row.get("people", "none")).lower(),
         "shot": str(row.get("shot", "detail")).lower(),
         "mood": arr(row.get("mood"), VOCAB["mood"]),
+        "subject": phrase(row.get("subject")),
+        "action": phrase(row.get("action")),
+        "objects": arr(row.get("objects"), None, 8),
+        "colors": arr(row.get("colors"), VOCAB["colors"], 5),
+        "age": str(row.get("age", "unknown")).lower(),
+        "mood_note": sentence(row.get("mood_note")),
+        "keywords": arr(row.get("keywords"), None, 10),
         "caption": re.sub(r"\s+", " ", str(row.get("caption", ""))).strip(),
     }
     if out["setting"] not in VOCAB["setting"]:
         out["setting"] = "unknown"
+    if out["people"] == "one":
+        out["people"] = "single"
     if out["people"] not in VOCAB["people"]:
         out["people"] = "none"
     if out["shot"] not in VOCAB["shot"]:
         out["shot"] = "detail"
+    if out["age"] not in VOCAB["age"]:
+        out["age"] = "unknown"
     return out
 
 
