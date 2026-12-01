@@ -33,6 +33,7 @@ import tagmerge
 
 DATA_DIR = "data"
 OUT_PATH = os.path.join(DATA_DIR, "wukong.json")
+FRAMES_PATH = os.path.join(DATA_DIR, "wukong-frames.json")
 CACHE_DIR = os.path.join(".cache", "wukong")
 USER_AGENT = "lol-wiki-reference-wrapper/1.0 (local artist tool)"
 API = "https://imaginemore.art/api/catalog-preview/search"
@@ -186,8 +187,22 @@ def build(records: dict[int, dict]) -> tuple[list[dict], list[dict]]:
                     "col": db.get("sc") or None,
                 }
             )
-    # The scene tags from tag_images.py survive a rebuild: they live in tags.json
-    # and are keyed the same way the reference board keys them.
+    return groups, items
+
+
+def load_frames(path: str = FRAMES_PATH) -> tuple[list[dict], list[dict]]:
+    """Stills extracted by extract_frames.py, if that pass has been run."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return [], []
+    return data.get("groups") or [], data.get("items") or []
+
+
+def apply_tags(items: list[dict]) -> None:
+    """Scene tags from tag_images.py survive a rebuild: they live in tags.json and
+    are keyed the same way the reference board keys them."""
     scene = tagmerge.load()
     tagged = 0
     for it in items:
@@ -197,7 +212,6 @@ def build(records: dict[int, dict]) -> tuple[list[dict], list[dict]]:
             tagged += 1
     if tagged:
         print(f"scene tags: {tagged}/{len(items)} stills")
-    return groups, items
 
 
 def write(groups: list[dict], items: list[dict]) -> None:
@@ -205,9 +219,9 @@ def write(groups: list[dict], items: list[dict]) -> None:
         "gen": time.strftime("%Y-%m-%d"),
         "label": GAME,
         "kind": "board",
-        "note": "Frames from third-party YouTube cutscene uploads. Studio and release year credited to Game Science / 2024; images stay on imaginemore.art.",
+        "note": "Frames from YouTube cutscene uploads. Local WebP frames were extracted at the recorded second; ImagineMore stills stay on their CDN. Studio and release year credited to Game Science / 2024.",
         "counts": {"game": len(items)},
-        "sources": [["game", "Game stills", "frames from YouTube, imaginemore.art"]],
+        "sources": [["game", "Game stills", "frames from YouTube; local WebP and imaginemore.art"]],
     }
     os.makedirs(DATA_DIR, exist_ok=True)
     try:
@@ -234,7 +248,22 @@ def main():
     ap.add_argument("--refresh", action="store_true", help="ignore the response cache and refetch")
     args = ap.parse_args()
     REFRESH = args.refresh
-    write(*build(harvest()))
+    frame_groups, frame_items = load_frames()
+    imagine_groups, imagine_items = build(harvest())
+    # The extracted cutscene frames lead the board; ImagineMore's stills are the
+    # second set. `pri` lets the app keep that order when years tie.
+    for g in frame_groups:
+        g["pri"] = 0
+    for g in imagine_groups:
+        g["pri"] = 1
+    offset = len(frame_groups)
+    for it in imagine_items:
+        it["f"] += offset
+    seen = {it["id"] for it in frame_items}
+    items = frame_items + [it for it in imagine_items if it["id"] not in seen]
+    groups = frame_groups + imagine_groups
+    apply_tags(items)
+    write(groups, items)
 
 
 if __name__ == "__main__":

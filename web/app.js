@@ -101,7 +101,7 @@
       id: "wukong",
       name: "Black Myth: Wukong",
       sub: "Game stills · source frames",
-      count: 40,
+      count: 174,
       cover: "https://inspiration.imaginemore.art/e7fa8241efc0436239035b0762f1ce11.webp",
     },
     {
@@ -1220,6 +1220,9 @@
     }
     const grouped = [...groups.values()].filter((g) => g.group);
     const rest = [...groups.values()].filter((g) => !g.group);
+    // A board can rank its source sets (the extracted Wukong frames lead the
+    // ImagineMore stills). Sources without a `pri` all rank at zero.
+    const pri = (g) => (g.group && g.group.pri) || 0;
     const fy = (g) => {
       const y = g.group ? yearOfText(g.group.y) : null;
       return y == null ? null : y;
@@ -1229,7 +1232,7 @@
     const undated = grouped.filter((g) => fy(g) == null);
     switch (sort) {
       case "old":
-        dated.sort((a, b) => fy(a) - fy(b) || a.group.t.localeCompare(b.group.t));
+        dated.sort((a, b) => pri(a) - pri(b) || fy(a) - fy(b) || a.group.t.localeCompare(b.group.t));
         grouped.splice(0, grouped.length, ...dated, ...undated);
         break;
       case "az":
@@ -1239,7 +1242,7 @@
         grouped.sort((a, b) => b.group.t.localeCompare(a.group.t));
         break;
       default:
-        dated.sort((a, b) => fy(b) - fy(a) || a.group.t.localeCompare(b.group.t));
+        dated.sort((a, b) => pri(a) - pri(b) || fy(b) - fy(a) || a.group.t.localeCompare(b.group.t));
         grouped.splice(0, grouped.length, ...dated, ...undated);
     }
     if (sort === "az" || sort === "za") {

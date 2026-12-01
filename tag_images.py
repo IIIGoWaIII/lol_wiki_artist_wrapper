@@ -49,6 +49,7 @@ DATA_FILES = {
     "lor": "skins-lor.json",
 }
 REFERENCE_PATH = os.path.join(DATA_DIR, "reference.json")
+WUKONG_PATH = os.path.join(DATA_DIR, "wukong.json")
 USER_AGENT = "lol-wiki-reference-wrapper/1.0 (local artist tool)"
 DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash"
 
@@ -118,6 +119,30 @@ def reference_items() -> list[dict]:
     return out
 
 
+def wukong_items() -> list[dict]:
+    """The Wukong board mixes local WebP frames with hotlinked ImagineMore stills.
+
+    Local items carry a site-relative path (`wukong/<hash>.webp`); the tagger
+    resolves that against web/ and reads it off disk.
+    """
+    if not os.path.exists(WUKONG_PATH):
+        return []
+    with open(WUKONG_PATH, encoding="utf-8") as f:
+        data = json.load(f)
+    out = []
+    for it in data.get("items", []):
+        if not it.get("u"):
+            continue
+        out.append(
+            {
+                "key": f"ref:{it['src']}:{it['id']}",
+                "url": it["u"],
+                "label": it.get("name") or it.get("id"),
+            }
+        )
+    return out
+
+
 def skin_items(games: list[str]) -> list[dict]:
     out = []
     for game in games:
@@ -152,18 +177,29 @@ def fetch_url(url: str) -> str:
     return urllib.parse.quote(html.unescape(urllib.parse.unquote(url)), safe=":/?&=#")
 
 
+def local_path(url: str) -> str | None:
+    """A site-relative image path (`wukong/x.webp`) resolves under web/."""
+    if url.startswith(("http://", "https://", "file://")):
+        return None
+    return url if os.path.isabs(url) else os.path.join(ROOT, "web", url)
+
+
 def image_path(item: dict) -> str | None:
     os.makedirs(IMG_DIR, exist_ok=True)
     path = os.path.join(IMG_DIR, cache_name(item["key"]) + ".jpg")
     if os.path.exists(path):
         return path
     url = fetch_url(item["url"])
+    local = local_path(url)
     for attempt in range(3):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=90) as r:
-                raw = r.read()
-            im = Image.open(io.BytesIO(raw)).convert("RGB")
+            if local:
+                im = Image.open(local).convert("RGB")
+            else:
+                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    raw = r.read()
+                im = Image.open(io.BytesIO(raw)).convert("RGB")
             w, h = im.size
             scale = 640 / max(w, h)
             if scale < 1:
@@ -298,7 +334,7 @@ def tag_batch(items: list[dict], model: str, timeout: int, log=print) -> dict[st
 
 def main():
     ap = argparse.ArgumentParser(description="Tag catalogue images with scene facets")
-    ap.add_argument("what", choices=["reference", "skins", "all"], help="which catalogue to tag")
+    ap.add_argument("what", choices=["reference", "wukong", "skins", "all"], help="which catalogue to tag")
     ap.add_argument("--game", action="append", choices=sorted(DATA_FILES), help="skins: limit to these games")
     ap.add_argument("--limit", type=int, default=0, help="tag at most N new images (0 = all)")
     ap.add_argument("--batch", type=int, default=24, help="images per agent call")
@@ -314,6 +350,8 @@ def main():
     items: list[dict] = []
     if args.what in ("reference", "all"):
         items += reference_items()
+    if args.what in ("wukong", "all"):
+        items += wukong_items()
     if args.what in ("skins", "all"):
         items += skin_items(args.game or sorted(DATA_FILES))
 
@@ -362,8 +400,17 @@ def main():
 
 
 def aggregate(items: list[dict], dry: bool) -> None:
-    """Collects the per-key cache files into data/tags.json."""
-    tags = {}
+    """Collects the per-key cache files into data/tags.json.
+
+    Existing keys are kept on purpose. A run scoped to one catalogue (the
+    Wukong board, or a single game) must not drop the tags the other
+    catalogues already carry.
+    """
+    try:
+        with open(TAGS_PATH, encoding="utf-8") as f:
+            tags = json.load(f).get("items") or {}
+    except (OSError, json.JSONDecodeError):
+        tags = {}
     for it in items:
         path = os.path.join(CACHE_DIR, cache_name(it["key"]) + ".json")
         if not os.path.exists(path):

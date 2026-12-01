@@ -22,7 +22,7 @@ The frontend is plain HTML, CSS and JavaScript in `web/` with no build step.
 | League of Legends | About 2,150 splashes across 173 champions, with reworked and unused art kept as alternate versions. |
 | Wild Rift | About 1,090 cosmetics across 143 champions. Most are ports, some are redrawn, and for a few the Wild Rift file is the widest copy on the wiki. |
 | Legends of Runeterra | 272 card arts across 122 champions. |
-| Black Myth: Wukong | 40 stills from three YouTube cutscene uploads, grouped by video. |
+| Black Myth: Wukong | 134 frames extracted from the 4K cutscene movie plus 40 ImagineMore stills, grouped by source video. |
 | Reference | About 29,700 film stills from 3,716 films and 3,700 paintings. |
 
 Counts come from the last data refresh and move as the wiki changes. The browse header shows the real number once a library loads.
@@ -123,23 +123,23 @@ API responses are cached in `.cache/reference/`, so a run that hits a rate limit
 
 ## Black Myth: Wukong stills
 
-`python build_wukong.py` builds `data/wukong.json`, a board of frames taken from YouTube cutscene uploads. The provenance is part of every record, not a note in the footer:
+`python build_wukong.py` builds `data/wukong.json`, a board of frames taken from YouTube cutscene uploads. It holds 134 frames extracted from the 4K cutscene movie plus 40 earlier stills from ImagineMore's preview API. The provenance is part of every record, not a note in the footer:
 
 | Field | Meaning |
 | --- | --- |
 | `p` | The watch URL with a `&t=<seconds>` suffix, pointing at the frame. |
 | `ts` | The same position as a number, so the viewer can print and sort on it. |
-| `u` / `th` | The 2560x1440 still and its smaller grid copy, both on ImagineMore's CDN. |
+| `u` / `th` | The still and its grid copy. Extracted frames are local WebP under `web/wukong/`; ImagineMore stills point at their CDN. |
 | `f` | Index into `groups`, the upload the frame came from. |
-| `y` | The game's release year, from ImagineMore's record. |
+| `y` | The game's release year (2024). |
 
 The details panel shows the studio, the release year, the source video, the channel, the upload date, the video length and the timecode. Its Source row reads "Jump to 2:42:58 on YouTube" and opens the watch URL at that second, so a still always leads back to the frame it was cut from. Each group header links to the upload as well.
 
 The board shares the Reference board's renderer and filters. Panels are Studio, Source channel, Decade, then the same scene groups the vision pass writes.
 
-ImagineMore's preview endpoint serves five records per call and rejects `offset` and `page`, so the builder walks a grid of `sort_by` keys and search terms and keeps every distinct hash it sees. The rest of the catalogue is paywalled. Forty stills is the anonymous window, not the full set.
+ImagineMore's preview endpoint serves five records per call and rejects `offset` and `page`, so the builder walks a grid of `sort_by` keys and search terms and keeps every distinct hash it sees. The rest of the catalogue is paywalled. The 40 ImagineMore stills are the anonymous window, not the full set.
 
-Images stay on `inspiration.imaginemore.art` and `inspiration-h.imaginemore.art`, same as the Classic Art half of the reference board. Nothing is mirrored. Studio and release year come from ImagineMore; video titles, channels, lengths and upload dates are recorded in the `VIDEOS` map at the top of `build_wukong.py` because the API does not carry them.
+Extracted frames live in `web/wukong/` as 2560x1440 WebP. The ImagineMore stills stay on `inspiration.imaginemore.art` and `inspiration-h.imaginemore.art`, same as the Classic Art half of the reference board. Studio and release year are Game Science and 2024. Video titles, channels, lengths and upload dates for the ImagineMore uploads are recorded in the `VIDEOS` map at the top of `build_wukong.py` because the API does not carry them.
 
 ```powershell
 python build_wukong.py             # uses .cache/wukong/ responses
@@ -147,6 +147,31 @@ python build_wukong.py --refresh   # refetch the preview endpoint
 ```
 
 The build is not on a schedule. Re-run it when you want to pick up new frames.
+
+## Extracting cutscene frames
+
+`python extract_frames.py` pulls stills out of a long YouTube video and writes them to `web/wukong/` as WebP, plus `data/wukong-frames.json`. `build_wukong.py` merges that manifest into the board, so extracted frames sit next to the ImagineMore stills.
+
+Downloading four and a half hours at 1440p is wasteful when the gallery needs a hundred frames. The script asks yt-dlp for 150 short sections spread across the runtime, pulls three candidate frames from each, keeps the sharpest one that is neither flat nor blown out, and drops near-identical stills with a dHash. A frame that lands on a fade falls through to the next candidate in the same section.
+
+Every kept frame records the video id and the second it was taken from, so the viewer can jump back to the source.
+
+```powershell
+python extract_frames.py --url https://www.youtube.com/watch?v=yaj9tLm3wlY --count 100
+python extract_frames.py --url ... --candidates 150 --height 1440
+```
+
+Requires yt-dlp and ffmpeg on PATH. Clips are cached in `.cache/frames/`, so a rerun resumes instead of re-downloading. Output frames are 2560x1440 WebP at quality 80.
+
+Then rebuild the board and tag the new stills:
+
+```powershell
+python build_wukong.py
+python tag_images.py wukong
+python build_wukong.py          # re-applies the new tags
+```
+
+`tag_images.py wukong` reads the board, resolves the local `wukong/*.webp` paths off disk, and sends batches to the local `opencode` CLI. Keys are `ref:game:<hash>`, the same shape the Reference board uses.
 
 ## Tags
 
@@ -197,6 +222,7 @@ An earlier build did drop them by comparing images with a blurred-correlation th
 | `build_dupes.py` | Find byte-identical splashes. |
 | `build_reference.py` | Crawl film-grab and Imagine More into `reference.json`. |
 | `build_wukong.py` | Build the Black Myth: Wukong still board from Imagine More's previews. |
+| `extract_frames.py` | Pull a spread of stills out of a long YouTube cutscene video. |
 | `wiki_tags.py` | Champion lore and skin-line vibes. |
 | `tag_images.py` | Vision pass over reference images and splashes. |
 | `tagmerge.py` | Merge the vision tags into the catalogues. |
