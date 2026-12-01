@@ -37,7 +37,7 @@ The filter drawer is built from what each catalogue declares, so its panels chan
 
 Every panel has its own search box. Commas work, so `briar, lux` lists both champions. Select all and Clear act on the whole panel, and Only selected hides everything except your picks. Panels combine as AND and values within a panel as OR, so Kind: Monster with Vibes: Cute finds the cute monsters. Game libraries also get a release year filter at the bottom of the drawer.
 
-The search box covers every printed field: champion, skin, theme, artist, director, place, mood, the generated caption and the free-form vision fields. Every word has to match; when nothing matches all of them, the search falls back to records that match any word, so a half-remembered query still surfaces something.
+The search box covers every printed field: champion, skin, theme, artist, director, place, mood, the generated caption and the free-form vision fields. It matches whole words, with simple plurals, so "cat" finds "cats" but not "Education". Every word has to match; when nothing matches all of them, the search falls back to records that match any word, so a half-remembered query still surfaces something.
 
 Press `Ctrl+K` or the `All` button in the search box to search every library at once. The global search loads the game catalogues, the Wukong board and the Reference board into one index and ranks by phrase and label hits. Clicking a result opens a large preview in place: the left and right arrows step through the current result set, and Open in library jumps to the record in its own library and viewer. Library chips filter the results. `?all=wolf` links to the search, and `?all=wolf&g=3` opens the fourth result.
 

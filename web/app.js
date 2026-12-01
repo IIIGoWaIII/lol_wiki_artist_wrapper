@@ -215,21 +215,23 @@
     const rOk = rec.r && /^\d{4}-\d{2}-\d{2}$/.test(rec.r);
     rec._date = rec.d || (rOk ? rec.r : null) || null;
     rec._year = yearOf(rec);
-    // One haystack per record so the search box stays a substring scan. Raw
-    // scene facets are included too: keywords, objects and the mood sentence
-    // are search-only fields, not sidebar groups.
-    rec._hay = [
-      rec.ch,
-      rec.s,
-      rec._label,
-      (rec.set || []).join(" "),
-      (rec.art || []).join(" "),
-      Object.values(rec.tags || {}).flat().join(" "),
-      Object.values(rec.sc || {}).flat().join(" "),
-      rec.cap || "",
-    ]
-      .join(" ")
-      .toLowerCase();
+    // One token set per record. Search compares whole words, so "cat" cannot
+    // hit "Education" through a substring. Raw scene facets are included too:
+    // keywords, objects and the mood sentence are search-only fields.
+    const tokens = tokenize(
+      [
+        rec.ch,
+        rec.s,
+        rec._label,
+        (rec.set || []).join(" "),
+        (rec.art || []).join(" "),
+        Object.values(rec.tags || {}).flat().join(" "),
+        Object.values(rec.sc || {}).flat().join(" "),
+        rec.cap || "",
+      ].join(" "),
+    );
+    rec._words = new Set(tokens);
+    rec._padded = " " + tokens.join(" ") + " ";
     return rec;
   }
 
@@ -312,6 +314,49 @@
     return m ? parseInt(m[0], 10) : null;
   };
 
+  // Search matches words, not substrings: "cat" must not hit "Education".
+  // Diacritics are folded so "Abzû" is reachable as "abzu".
+  const tokenize = (text) =>
+    String(text || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+
+  const IRREGULAR = {
+    man: ["men"],
+    woman: ["women"],
+    child: ["children"],
+    person: ["people"],
+    mouse: ["mice"],
+    foot: ["feet"],
+    tooth: ["teeth"],
+    goose: ["geese"],
+  };
+  const IRREGULAR_REV = {};
+  for (const [one, many] of Object.entries(IRREGULAR)) for (const m of many) IRREGULAR_REV[m] = one;
+
+  // A token hit includes simple plurals and the common irregulars, so "cat"
+  // still finds "cats" and "wolf" finds "wolves".
+  function setHit(set, w) {
+    if (!set || !w) return false;
+    if (set.has(w)) return true;
+    const forms = [w + "s", w + "es"];
+    if (w.endsWith("s")) forms.push(w.slice(0, -1));
+    if (w.endsWith("es")) forms.push(w.slice(0, -2));
+    if (w.endsWith("ies")) forms.push(w.slice(0, -3) + "y");
+    if (w.endsWith("ves")) forms.push(w.slice(0, -3) + "f", w.slice(0, -3) + "fe");
+    if (w.endsWith("y")) forms.push(w.slice(0, -1) + "ies");
+    if (w.endsWith("f")) forms.push(w.slice(0, -1) + "ves");
+    if (w.endsWith("fe")) forms.push(w.slice(0, -2) + "ves");
+    for (const alt of IRREGULAR[w] || []) forms.push(alt);
+    if (IRREGULAR_REV[w]) forms.push(IRREGULAR_REV[w]);
+    return forms.some((f) => set.has(f));
+  }
+
+  const wordHit = (rec, w) => setHit(rec._words, w);
+
   // Seconds into a watchable clock: 9778 reads better as 2:42:58 than as a
   // number the reader has to divide by 3600.
   function timecode(sec) {
@@ -376,6 +421,17 @@
         ? tags.studio[0] || ""
         : item.cr || "";
     const ar = isFilm ? ratioOf(group.ar) : ratioOf(item.ar);
+    const tokens = tokenize(
+      [
+        title,
+        creator,
+        isGame ? "Black Myth: Wukong" : "",
+        Object.values(tags).flat().join(" "),
+        Object.values(item.sc || {}).flat().join(" "),
+        item.cap || "",
+        year || "",
+      ].join(" "),
+    );
     return {
       _ref: true,
       _i: i,
@@ -393,17 +449,8 @@
       img: item.u,
       t: item.th || item.u,
       tags,
-      _hay: [
-        title,
-        creator,
-        isGame ? "Black Myth: Wukong" : "",
-        Object.values(tags).flat().join(" "),
-        Object.values(item.sc || {}).flat().join(" "),
-        item.cap || "",
-        year || "",
-      ]
-        .join(" ")
-        .toLowerCase(),
+      _words: new Set(tokens),
+      _padded: " " + tokens.join(" ") + " ",
     };
   }
 
@@ -1190,7 +1237,7 @@
     if (boardmode()) return applyRef();
     const year = $("fYear").value;
     const sort = $("fSort").value;
-    const words = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = tokenize(state.query);
 
     // Within a panel the values are alternatives (OR); across panels every
     // chosen panel has to match (AND), so Kind=Monster + Vibe=Cute works.
@@ -1205,9 +1252,9 @@
     });
     // Exact search first: every word has to appear. If that finds nothing, fall
     // back to any word, so a half-remembered query still surfaces the record.
-    const strict = words.length ? base.filter((s) => words.every((w) => s._hay.includes(w))) : base;
+    const strict = words.length ? base.filter((s) => words.every((w) => wordHit(s, w))) : base;
     state.partialSearch = words.length > 0 && strict.length === 0;
-    let list = strict.length || !words.length ? strict : base.filter((s) => words.some((w) => s._hay.includes(w)));
+    let list = strict.length || !words.length ? strict : base.filter((s) => words.some((w) => wordHit(s, w)));
 
     const cmpDate = (a, b) => {
       if (a === b) return 0;
@@ -1244,7 +1291,7 @@
   // sheets and "newest first" means newest *source*, not the item with the most
   // stills.
   function applyRef() {
-    const words = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = tokenize(state.query);
     const sort = $("fSort").value;
     const base = state.skins.filter((s) => {
       if (state.refSrc && s._src !== state.refSrc) return false;
@@ -1254,9 +1301,9 @@
       }
       return true;
     });
-    const strict = words.length ? base.filter((s) => words.every((w) => s._hay.includes(w))) : base;
+    const strict = words.length ? base.filter((s) => words.every((w) => wordHit(s, w))) : base;
     state.partialSearch = words.length > 0 && strict.length === 0;
-    const list = strict.length || !words.length ? strict : base.filter((s) => words.some((w) => s._hay.includes(w)));
+    const list = strict.length || !words.length ? strict : base.filter((s) => words.some((w) => wordHit(s, w)));
 
     const groups = new Map();
     for (const s of list) {
@@ -1343,7 +1390,9 @@
             sub: [(r.set || [])[0], (r.art || [])[0]].filter(Boolean).join(" \u00b7 "),
             img: r.img,
             thumb: r.t,
-            hay: r._hay,
+            words: r._words,
+            padded: r._padded,
+            labelWords: new Set(tokenize(`${r.ch} ${r._label}`)),
             record: r,
             target: { game, champ: r.ch, skin: r.s },
           });
@@ -1360,7 +1409,9 @@
             sub: [r.ch, r._date].filter(Boolean).join(" \u00b7 "),
             img: r.img,
             thumb: r.t,
-            hay: r._hay,
+            words: r._words,
+            padded: r._padded,
+            labelWords: new Set(tokenize(r._label)),
             record: r,
             target: { board: key, key: r._key },
           });
@@ -1385,21 +1436,20 @@
     let hits = 0;
     let score = 0;
     for (const w of words) {
-      if (rec.hay.includes(w)) {
+      if (setHit(rec.words, w)) {
         hits++;
         score += 1;
       }
     }
     if (!hits) return 0;
     if (hits === words.length) score += 5;
-    if (phrase.length > 1 && rec.hay.includes(phrase)) score += 6;
-    const label = rec.label.toLowerCase();
-    for (const w of words) if (label.includes(w)) score += 2;
+    if (phrase.length > 1 && rec.padded.includes(" " + phrase + " ")) score += 6;
+    for (const w of words) if (setHit(rec.labelWords, w)) score += 2;
     return score;
   }
 
   function globalMatches(q) {
-    const words = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const words = tokenize(q);
     if (!words.length) return [];
     const phrase = words.join(" ");
     const scored = [];
