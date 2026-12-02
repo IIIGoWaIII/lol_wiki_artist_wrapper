@@ -12,6 +12,9 @@ written to data/tags.json; build_reference.py and build_data.py merge it into
 their catalogues, and --merge patches the existing JSON in place for an
 immediate result without a rebuild.
 
+A cache entry missing a field the current schema produces counts as untagged, so
+adding a facet re-tags the catalogue on the next run without --force.
+
   python tag_images.py reference                     # every reference image
   python tag_images.py skins --game lol              # one game's splashes
   python tag_images.py reference --limit 40 --dry    # pilot, prints labels
@@ -85,11 +88,45 @@ VOCAB = {
         "child", "teen", "young adult", "adult", "middle-aged", "elderly", "mixed",
         "none", "unknown",
     ],
+    # Face reference axes. A painter hunting for "this expression" or "this head
+    # angle" cannot get there from mood and framing alone, so the face is
+    # described separately. Closed lists keep the values comparable across
+    # thousands of images; "none" means no face is clearly readable.
+    "expression": [
+        "neutral", "smiling", "grinning", "laughing", "smirking", "pensive", "sad",
+        "crying", "angry", "snarling", "screaming", "surprised", "winking",
+        "eyes closed", "tongue out", "seductive", "fearful", "none",
+    ],
+    "head": [
+        "front", "three quarter left", "three quarter right", "profile left",
+        "profile right", "back", "none",
+    ],
+    "skin_tone": ["light", "medium", "tan", "brown", "dark", "none"],
+    "gender": ["male", "female", "mixed", "none"],
     "colors": [
         "black", "white", "gray", "red", "crimson", "orange", "amber", "yellow", "gold",
         "green", "teal", "cyan", "blue", "navy", "purple", "violet", "pink", "magenta",
         "brown", "tan", "beige", "silver", "copper", "multicolor",
     ],
+}
+
+# Common near-misses the model writes instead of a vocabulary word. Without
+# these a retag quietly turns "woman" or "grin" into "none" and the face match
+# loses a value nobody notices missing.
+ALIASES = {
+    "expression": {
+        "smile": "smiling", "smiles": "smiling", "grin": "grinning",
+        "laugh": "laughing", "smirk": "smirking", "cry": "crying",
+        "shout": "screaming", "shouting": "screaming", "anger": "angry",
+        "sadness": "sad", "wink": "winking", "eye closed": "eyes closed",
+        "eyes shut": "eyes closed", "tongue sticking out": "tongue out",
+    },
+    "head": {"face": "front", "frontal": "front"},
+    "skin_tone": {"fair": "light", "pale": "light", "olive": "medium", "ebony": "dark"},
+    "gender": {
+        "man": "male", "men": "male", "boy": "male",
+        "woman": "female", "women": "female", "girl": "female",
+    },
 }
 
 SCHEMA = """Return ONLY a JSON array with one object per attached image, in the same order.
@@ -106,6 +143,10 @@ Each object has exactly these keys:
   "objects": array of 0-8 short lowercase phrases naming visible objects
   "colors": array of 1-5 dominant colours, preferably from the colour list
   "age": "child" | "teen" | "young adult" | "adult" | "middle-aged" | "elderly" | "mixed" | "none" | "unknown"
+  "expression": the clearest face's expression, from the vocabulary, "none" if no face is readable
+  "head": the clearest face's head angle (front, three quarter left, profile right, ...), "none" if no face
+  "skin_tone": the main person's skin tone, "none" if nobody is visible
+  "gender": the main person's gender read, "mixed" for a group of people, "none" if nobody is visible
   "mood_note": one sentence, max 20 words, describing the emotional read
   "keywords": array of 5-10 lowercase search terms, including synonyms and specifics
   "caption": one factual sentence, max 18 words, no proper nouns, no camera or film jargon
@@ -125,6 +166,24 @@ JSON."""
 def prompt_for(n: int) -> str:
     vocab = "\n".join(f"{k}: {', '.join(v)}" for k, v in VOCAB.items())
     return f"The {n} attached images are in order, 1 to {n}.\n\n" + SCHEMA.replace("__VOCAB__", vocab)
+
+
+def single_prompt() -> str:
+    """The same schema for one image, phrased for a chat window.
+
+    build_similar.py puts this in data/similar.json, so someone without a local
+    model can copy it into whatever chat they already pay for.
+    """
+    vocab = "\n".join(f"{k}: {', '.join(v)}" for k, v in VOCAB.items())
+    schema = SCHEMA.replace(
+        "Return ONLY a JSON array with one object per attached image, in the same order.",
+        "Return ONLY one JSON object describing the single attached image.",
+    )
+    return (
+        "Describe the attached image so it can be matched against a library of "
+        "paintings and film stills. JSON only: no prose, no code fence, no commentary.\n\n"
+        + schema.replace("__VOCAB__", vocab)
+    )
 
 
 # --- work lists -------------------------------------------------------------
@@ -188,6 +247,25 @@ def skin_items(games: list[str]) -> list[dict]:
 
 def cache_name(key: str) -> str:
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:24]
+
+
+# Every field clean_row() produces. A cache entry missing one of them was
+# written by an older schema, so it counts as untagged: adding a facet
+# invalidates the old rows without anyone remembering to pass --force.
+FIELDS = (
+    "place", "setting", "light", "weather", "people", "shot", "mood", "subject",
+    "action", "objects", "colors", "age", "expression", "head", "skin_tone",
+    "gender", "mood_note", "keywords", "caption",
+)
+
+
+def cache_ok(path: str) -> bool:
+    try:
+        with open(path, encoding="utf-8") as f:
+            row = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return False
+    return all(k in row for k in FIELDS)
 
 
 def fetch_url(url: str) -> str:
@@ -334,6 +412,10 @@ def clean_row(row: dict) -> dict:
         "objects": arr(row.get("objects"), None, 8),
         "colors": arr(row.get("colors"), VOCAB["colors"], 5),
         "age": str(row.get("age", "unknown")).lower(),
+        "expression": str(row.get("expression", "none")).lower(),
+        "head": str(row.get("head", "none")).lower(),
+        "skin_tone": str(row.get("skin_tone", "none")).lower(),
+        "gender": str(row.get("gender", "none")).lower(),
         "mood_note": sentence(row.get("mood_note")),
         "keywords": arr(row.get("keywords"), None, 10),
         "caption": re.sub(r"\s+", " ", str(row.get("caption", ""))).strip(),
@@ -348,6 +430,14 @@ def clean_row(row: dict) -> dict:
         out["shot"] = "detail"
     if out["age"] not in VOCAB["age"]:
         out["age"] = "unknown"
+    # The model writes "three-quarter left" and "eye closed" often enough that a
+    # hyphen, plural or plain synonym should not quietly drop a usable value.
+    for field in ("expression", "head", "skin_tone", "gender"):
+        value = re.sub(r"[\s\-_]+", " ", out[field]).strip()
+        value = ALIASES[field].get(value, value)
+        if value + "s" in VOCAB[field]:
+            value += "s"
+        out[field] = value if value in VOCAB[field] else "none"
     return out
 
 
@@ -401,7 +491,11 @@ def main():
     if args.aggregate_only:
         aggregate(items, dry=False)
         return
-    todo = [it for it in items if args.force or not os.path.exists(os.path.join(CACHE_DIR, cache_name(it["key"]) + ".json"))]
+    todo = [
+        it
+        for it in items
+        if args.force or not cache_ok(os.path.join(CACHE_DIR, cache_name(it["key"]) + ".json"))
+    ]
     if args.sample:
         random.Random(11).shuffle(todo)
     if args.limit:

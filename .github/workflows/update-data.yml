@@ -41,6 +41,11 @@ jobs:
       - name: Find shared splashes
         run: python build_dupes.py
 
+      # data/similar.json is generated from tags.json plus the catalogues, so it
+      # has to follow a catalogue change. It needs no model, only Pillow.
+      - name: Rebuild the find-similar index
+        run: python build_similar.py
+
       # The push below triggers the Pages workflow, which assembles and deploys
       # the site. Deploying here as well would race with it.
       - name: Commit and push if changed

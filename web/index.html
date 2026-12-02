@@ -25,6 +25,13 @@
       <input id="gqHome" type="search" autocomplete="off" spellcheck="false" placeholder="Search every library: champions, skins, films, paintings, game stills…" aria-label="Search all libraries">
       <button type="button" id="gqHomeBtn">Search all</button>
     </div>
+    <div class="findsim" id="findsim">
+      <div class="findsim-text">
+        <h2>Find similar</h2>
+        <p>Copy the prompt, describe the painting in any chat model, then paste the JSON back. The matching runs in this page, so it works on the hosted copy too.</p>
+      </div>
+      <button type="button" id="findsimBtn">Open</button>
+    </div>
     <div class="cards" id="libCards"></div>
   </main>
 </div>
@@ -168,6 +175,44 @@
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
+<!-- Find similar ---------------------------------------------------------- -->
+<div id="sim" hidden role="dialog" aria-modal="true" aria-labelledby="simTitle">
+  <div class="sim-panel">
+    <header class="sim-head">
+      <div class="sim-titlerow">
+        <h2 id="simTitle">Find similar</h2>
+        <button type="button" id="simClose" class="icon-btn" aria-label="Close">&#215;</button>
+      </div>
+      <p class="sim-lead">Two steps, no account, no server. The prompt below is the same one the local tagger sends to a vision model.</p>
+    </header>
+    <div class="sim-body">
+      <section class="sim-step">
+        <h3>1. Describe the painting</h3>
+        <p>Open a chat with any model that can see images, attach your painting, and paste this prompt. It answers with one JSON object.</p>
+        <div class="sim-steprow">
+          <button type="button" id="simCopy" class="sim-pick" disabled>Copy prompt</button>
+          <details id="simPromptDetails" class="sim-prompt">
+            <summary>Show the prompt</summary>
+            <textarea id="simPrompt" readonly rows="8" spellcheck="false"></textarea>
+          </details>
+        </div>
+      </section>
+      <section class="sim-step">
+        <h3>2. Paste the answer</h3>
+        <p>Code fences and a stray sentence are fine. The matcher only reads the facets it knows.</p>
+        <textarea id="simJson" rows="6" spellcheck="false" placeholder='{ "light": ["soft light", "colored light"], "mood": ["playful"], "colors": ["magenta", "pink"], "shot": "close-up", "expression": "tongue out" }'></textarea>
+        <div class="sim-steprow">
+          <button type="button" id="simGo" class="sim-pick" disabled>Find references</button>
+          <span id="simHint">Ctrl+Enter works too.</span>
+        </div>
+      </section>
+      <div class="sim-facets" id="simFacets"></div>
+      <p id="simStatus" aria-live="polite"></p>
+      <div id="simRows"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Global search ---------------------------------------------------------- -->
 <div id="gall" hidden role="dialog" aria-modal="true" aria-labelledby="gallTitle">
   <div class="gall-panel">
@@ -188,6 +233,7 @@
   </div>
 </div>
 
+<script src="similar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

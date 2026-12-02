@@ -2927,6 +2927,237 @@
     window.open(curFull, "_blank", "noopener");
   });
 
+  // --- Find similar --------------------------------------------------------
+  // No backend. data/similar.json carries every tagged record plus the prompt,
+  // which is generated from the same vocabulary the local tagger uses. You copy
+  // the prompt into any chat, attach the painting, paste the JSON back, and the
+  // matcher in similar.js ranks it here.
+  const sim = $("sim");
+  const SIM_LIBS = { lol: "LoL", wr: "Wild Rift", lor: "Runeterra", ref: "Reference", wukong: "Wukong" };
+  const SIM_FACETS = [
+    ["light", "light"],
+    ["expression", "expression"],
+    ["head", "head"],
+    ["mood", "mood"],
+    ["colors", "palette"],
+    ["shot", "framing"],
+    ["place", "place"],
+    ["setting", "setting"],
+    ["people", "people"],
+    ["age", "age"],
+    ["skin_tone", "skin"],
+    ["gender", "gender"],
+  ];
+  let simIndex = null;
+  let simLoad = null;
+
+  function loadSimilar() {
+    if (simIndex) return Promise.resolve(simIndex);
+    if (simLoad) return simLoad;
+    setSimStatus("Loading the tag index, about 1.5 MB once…");
+    simLoad = fetch("data/similar.json")
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => {
+        simIndex = window.Similar.build(data);
+        $("simPrompt").value = data.prompt;
+        $("simCopy").disabled = false;
+        $("simGo").disabled = false;
+        $("simHint").textContent =
+          `Matching runs in this browser against ${data.tagged.toLocaleString()} tagged images.`;
+        return simIndex;
+      })
+      .catch((e) => {
+        simLoad = null;
+        throw e;
+      });
+    return simLoad;
+  }
+
+  function openSim() {
+    sim.hidden = false;
+    document.body.style.overflow = "hidden";
+    $("simClose").focus();
+    loadSimilar().then(() => {
+      if (sim.hidden) return;
+      if (!$("simStatus").classList.contains("error")) setSimStatus("");
+    }).catch((e) => setSimStatus("Could not load data/similar.json: " + e.message, "error"));
+  }
+
+  function closeSim() {
+    sim.hidden = true;
+    if (lb.hidden) document.body.style.overflow = "";
+  }
+
+  function setSimStatus(text, cls = "") {
+    const el = $("simStatus");
+    el.className = cls;
+    el.textContent = text;
+  }
+
+  function pasteSimilar(text) {
+    loadSimilar()
+      .then((index) => {
+        let tags;
+        try {
+          tags = window.Similar.parse(text);
+        } catch (err) {
+          setSimStatus("Could not read that JSON: " + err.message, "error");
+          return;
+        }
+        let payload;
+        const started = performance.now();
+        try {
+          payload = window.Similar.rank(index, tags, 12);
+        } catch (err) {
+          setSimStatus("That JSON broke the matcher: " + err.message, "error");
+          return;
+        }
+        renderSimilar(payload, Math.round(performance.now() - started));
+      })
+      .catch((e) => setSimStatus("Could not load data/similar.json: " + e.message, "error"));
+  }
+
+  function renderSimilar(data, ms) {
+    const q = data.query || {};
+    const chips = $("simFacets");
+    chips.innerHTML = "";
+    for (const [key, label] of SIM_FACETS) {
+      const value = q[key];
+      if (!value || (Array.isArray(value) && !value.length)) continue;
+      const chip = document.createElement("span");
+      chip.className = "sim-chip";
+      const b = document.createElement("b");
+      b.textContent = label;
+      chip.append(b, " " + (Array.isArray(value) ? value.join(", ") : value));
+      chips.appendChild(chip);
+    }
+    if (q.caption) {
+      const note = document.createElement("p");
+      note.className = "sim-caption";
+      note.textContent = q.caption;
+      chips.appendChild(note);
+    }
+
+    const rows = $("simRows");
+    rows.innerHTML = "";
+    const groups = data.groups || [];
+    const scanned = Number(data.tagged || 0).toLocaleString();
+    if (!groups.length) {
+      setSimStatus(
+        "No row matched. The JSON may have no facet this catalogue knows, or only values that do not appear in it."
+      );
+    } else {
+      setSimStatus(`Matched against ${scanned} tagged images in ${ms} ms.`);
+    }
+
+    if (data.missing && data.missing.length) {
+      const missing = data.missing
+        .map((f) => (SIM_FACETS.find(([key]) => key === f) || [f, f])[1])
+        .join(", ");
+      const note = document.createElement("p");
+      note.className = "sim-note";
+      note.textContent = `Not in the catalogue yet: ${missing}. The next tagging pass adds ${data.missing.length > 1 ? "them" : "it"}.`;
+      rows.appendChild(note);
+    }
+
+    for (const group of groups) {
+      const row = document.createElement("section");
+      row.className = "sim-row";
+      const head = document.createElement("div");
+      head.className = "sim-row-head";
+      const h = document.createElement("h3");
+      h.textContent = group.label;
+      const count = document.createElement("span");
+      count.textContent = `${group.items.length} ${group.items.length === 1 ? "match" : "matches"}`;
+      head.append(h, count);
+      const strip = document.createElement("div");
+      strip.className = "sim-strip";
+      for (const item of group.items) strip.appendChild(simTile(item));
+      row.append(head, strip);
+      rows.appendChild(row);
+    }
+  }
+
+  function simTile(item) {
+    const rec = { _key: item.key, _label: item.label, ch: item.ch || "", img: item.img, t: item.thumb || item.img };
+    const tile = document.createElement("div");
+    tile.className = "sim-tile";
+
+    const hit = document.createElement("button");
+    hit.type = "button";
+    hit.className = "sim-hit";
+    hit.title = `${item.label}${item.ch ? " - " + item.ch : ""}`;
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    setThumb(img, thumbAt(item.thumb || item.img, 420), item.img);
+    img.alt = item.label;
+    const meta = document.createElement("span");
+    meta.className = "sim-tile-meta";
+    const name = document.createElement("span");
+    name.className = "sim-tile-name";
+    name.textContent = item.label;
+    const sub = document.createElement("span");
+    sub.className = "sim-tile-sub";
+    sub.textContent = [SIM_LIBS[item.lib] || item.lib, item.ch].filter(Boolean).join(" · ");
+    meta.append(name, sub);
+    if (item.why && item.why.length) {
+      const why = document.createElement("span");
+      why.className = "sim-why";
+      for (const tag of item.why) {
+        const chip = document.createElement("span");
+        chip.textContent = tag;
+        why.appendChild(chip);
+      }
+      meta.appendChild(why);
+    }
+    hit.append(img, meta);
+    hit.addEventListener("click", () => window.open(item.img, "_blank", "noopener"));
+
+    const open = document.createElement("a");
+    open.className = "sim-open";
+    open.href = item.open;
+    open.textContent = "Library";
+    open.title = "Open in its library";
+
+    const save = buildSaveButton(rec);
+    save.addEventListener("click", () => {
+      const on = onBoard(rec._key);
+      save.classList.toggle("on", on);
+      save.setAttribute("aria-pressed", String(on));
+    });
+
+    tile.append(hit, open, save);
+    return tile;
+  }
+
+  $("findsimBtn").addEventListener("click", openSim);
+  $("simClose").addEventListener("click", closeSim);
+  sim.addEventListener("click", (e) => { if (e.target === sim) closeSim(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !sim.hidden) closeSim();
+  });
+  $("simCopy").addEventListener("click", () => {
+    loadSimilar()
+      .then(() => navigator.clipboard.writeText($("simPrompt").value))
+      .then(() => toast("Prompt copied. Attach your image, paste it in a chat, then paste the JSON back."))
+      .catch(() => {
+        $("simPromptDetails").open = true;
+        requestAnimationFrame(() => $("simPrompt").select());
+        toast("Press Ctrl+C to copy the prompt");
+      });
+  });
+  const runPaste = () => pasteSimilar($("simJson").value);
+  $("simGo").addEventListener("click", runPaste);
+  $("simJson").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      runPaste();
+    }
+  });
+
   // Deep link: ?game=wr&champ=Jinx&skin=Project lands straight in that library.
   // ?all=wolf opens the cross-library search with that query.
   const startUrl = readUrl();

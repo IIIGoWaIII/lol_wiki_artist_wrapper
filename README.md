@@ -68,6 +68,43 @@ Reference stills sit in justified rows, one contact sheet per film, with a heade
 
 Links carry state. `?game=wr&champ=Jinx&skin=Project` opens a skin, `?game=ref&r=film:Bullet_Train_01.jpg` opens a still, and filters travel as `?game=lol&f=vibe:Cute|kind:Monster&q=star&y=2021`. The viewer rewrites the URL as you step, so the address bar is always shareable.
 
+## Find similar
+
+Paste a painting, get the closest references. The matching runs in the browser
+against `data/similar.json`, so it works on the hosted copy as well as locally.
+
+The catch is that a vision model has to describe your image first, and the site
+does not call one. The Find similar panel gives you a prompt built from the same
+vocabulary `tag_images.py` uses. Copy it, attach the image in any chat model that
+can see images, and paste the JSON answer back. `web/similar.js` clamps every
+value to the vocabulary, then scores the catalogue facet by facet.
+
+Results come back as separate rows: Light, Face & expression, Palette,
+Composition, Scene, Mood, and Closest overall. Every tile names the facets it
+matched, and saving one to the Board works the same as anywhere else.
+
+Matching is weighted by rarity. `soft light` describes 13k images and `neon`
+barely 2k, so a neon match counts for more. A row keeps at most two results from
+one film or one champion, so a single source cannot fill it.
+
+`python build_similar.py` writes the index: 36,873 records with their facets, a
+title, an image and a thumbnail. About 14 MB, or 1.5 MB gzipped. It reads
+`data/tags.json`, so rerun it after a tagging pass. The prompt lives in the same
+file, built by `single_prompt()` in `tag_images.py`, so the copy a visitor sees
+cannot drift from the one the tagger sends.
+
+The face row only appears once the catalogue carries the face facets. Those are
+new, so the first run after pulling this re-tags everything:
+
+```powershell
+python tag_images.py all
+python tagmerge.py
+python build_similar.py
+```
+
+A cache entry missing any current field counts as untagged, so no `--force` is
+needed.
+
 ## Building the skin catalogues
 
 One wiki hosts all three games. `build_data.py` fetches each game's Lua module, parses it, finds art through the `allimages` index, pulls each canonical file's revision history, and writes one JSON catalogue per game.
@@ -193,11 +230,12 @@ Species, gender, region and class are champion-level, so every skin of a champio
 
 Vibes are editorial, not wiki data. `VIBES` maps each skin line to a look, with `CHAMP_VIBES` as the fallback for Originals and art that predates skin lines. Any skin line missing from `VIBES` is printed during the build, so the gap shows up instead of the skin quietly losing its tags.
 
-Scene facets come from a vision pass over the images themselves. `tag_images.py` sends batches to the local `opencode` CLI and asks for a closed vocabulary of `place`, `setting`, `light`, `weather`, `people`, `shot`, `mood`, `age` and `colors`, plus free-form `subject`, `action`, `objects` and `keywords`, a `mood_note` sentence and a caption. The closed lists keep filters agreeing with each other; the free-form fields give search more edges, so "wolf", "gold", "elderly" or "snarling" can hit a record even when the sidebar has no panel for them.
+Scene facets come from a vision pass over the images themselves. `tag_images.py` sends batches to the local `opencode` CLI and asks for a closed vocabulary of `place`, `setting`, `light`, `weather`, `people`, `shot`, `mood`, `age`, `expression`, `head`, `skin_tone` and `gender`, plus free-form `subject`, `action`, `objects` and `keywords`, a `mood_note` sentence and a caption. The closed lists keep filters agreeing with each other; the free-form fields give search more edges, so "wolf", "gold", "elderly" or "snarling" can hit a record even when the sidebar has no panel for them.
 
 | Field | Kind | Used for |
 | --- | --- | --- |
 | `place`, `setting`, `light`, `weather`, `people`, `shot`, `mood`, `age`, `colors` | Closed vocabulary | Sidebar panels and filters |
+| `expression`, `head`, `skin_tone`, `gender` | Closed vocabulary | Face and expression matching in Find similar, and search |
 | `subject`, `action`, `objects`, `keywords` | Free-form | Search only |
 | `mood_note` | One sentence | Search and detail view |
 | `caption` | One sentence | Search and detail view |
@@ -237,10 +275,11 @@ An earlier build did drop them by comparing images with a blurred-correlation th
 | `extract_frames.py` | Pull a spread of stills out of a long YouTube cutscene video. |
 | `wiki_tags.py` | Champion lore and skin-line vibes. |
 | `tag_images.py` | Vision pass over reference images and splashes. |
+| `build_similar.py` | Builds `data/similar.json`, the Find similar index and prompt. |
 | `tagmerge.py` | Merge the vision tags into the catalogues. |
 | `server.py` | Local static server with gzip and ETag. |
 | `run_all.sh` | Full tagging run: reference, skins, aggregate, merge. |
-| `web/` | `index.html`, `style.css`, `app.js`. |
+| `web/` | `index.html`, `style.css`, `app.js`, `similar.js`. |
 | `data/` | Generated catalogues, the reference board and the merged tags. |
 | `tools/` | One-off wiki analysis scripts, not part of the build. |
 | `.github/` | Daily skin refresh, weekly reference refresh, Pages deploy. |

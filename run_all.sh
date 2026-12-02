@@ -22,5 +22,9 @@ cd "$(dirname "$0")"
   python3 tagmerge.py
   echo "=== merge exit $?"
 
+  echo "=== $(date -Is) similar index"
+  python3 build_similar.py
+  echo "=== similar index exit $?"
+
   echo "=== $(date -Is) done"
 } >> full.log 2>&1
