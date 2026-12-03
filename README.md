@@ -1,6 +1,6 @@
 # Splash Reference
 
-A local gallery of League of Legends splash art, Wild Rift ports and Runeterra card art, plus a separate board of film stills and paintings for general visual reference. A Black Myth: Wukong board sits alongside them: stills pulled from cutscene videos, each one carrying the video and the exact second it came from. Filter a few thousand images down to the ones you want, open the full-resolution original, then send the set to PureRef.
+A local gallery of League of Legends splash art, Wild Rift ports and Runeterra card art, plus a separate board of film stills and paintings for general visual reference. Game boards for Black Myth: Wukong and Phantom Blade Zero sit alongside them: stills pulled from cutscene videos, each one carrying the video and the exact second it came from. Filter a few thousand images down to the ones you want, open the full-resolution original, then send the set to PureRef.
 
 The hosted copy lives at https://IIIGoWaIII.github.io/lol_wiki_artist_wrapper/ and deploys from `main`.
 
@@ -23,6 +23,7 @@ The frontend is plain HTML, CSS and JavaScript in `web/` with no build step.
 | Wild Rift | About 1,090 cosmetics across 143 champions. Most are ports, some are redrawn, and for a few the Wild Rift file is the widest copy on the wiki. |
 | Legends of Runeterra | 272 card arts across 122 champions. |
 | Black Myth: Wukong | 134 frames extracted from the 4K cutscene movie plus 40 ImagineMore stills, grouped by source video. |
+| Phantom Blade Zero | 271 frames extracted from the 4K full-game movie, grouped by source video. |
 | Reference | About 29,700 film stills from 3,716 films and 3,700 paintings. |
 
 Counts come from the last data refresh and move as the wiki changes. The browse header shows the real number once a library loads.
@@ -39,7 +40,7 @@ Every panel has its own search box. Commas work, so `briar, lux` lists both cham
 
 The search box covers every printed field: champion, skin, theme, artist, director, place, mood, the generated caption and the free-form vision fields. It matches whole words, with simple plurals, so "cat" finds "cats" but not "Education". Every word has to match; when nothing matches all of them, the search falls back to records that match any word, so a half-remembered query still surfaces something.
 
-Press `Ctrl+K` or the `All` button in the search box to search every library at once. The global search loads the game catalogues, the Wukong board and the Reference board into one index and ranks by phrase and label hits. Clicking a result opens a large preview in place: the left and right arrows step through the current result set, and Open in library jumps to the record in its own library and viewer. Library chips filter the results, and Descriptions only drops titles so a query matches the caption and vision tags alone. `?all=wolf` links to the search, `?all=wolf&desc=1` opens it in descriptions-only mode, and `?all=wolf&g=3` opens the fourth result.
+Press `Ctrl+K` or the `All` button in the search box to search every library at once. The global search loads the game catalogues, both game boards and the Reference board into one index and ranks by phrase and label hits. Clicking a result opens a large preview in place: the left and right arrows step through the current result set, and Open in library jumps to the record in its own library and viewer. Library chips filter the results, and Descriptions only drops titles so a query matches the caption and vision tags alone. `?all=wolf` links to the search, `?all=wolf&desc=1` opens it in descriptions-only mode, and `?all=wolf&g=3` opens the fourth result.
 
 The champion strip along the top of a game library is quicker than opening the panel when you already know the champion you want.
 
@@ -161,57 +162,58 @@ python build_reference.py --refresh       # ignore the response cache
 
 API responses are cached in `.cache/reference/`, so a run that hits a rate limit resumes instead of starting over.
 
-## Black Myth: Wukong stills
+## Game still boards
 
-`python build_wukong.py` builds `data/wukong.json`, a board of frames taken from YouTube cutscene uploads. It holds 134 frames extracted from the 4K cutscene movie plus 40 earlier stills from ImagineMore's preview API. The provenance is part of every record, not a note in the footer:
+`python build_board.py <board>` builds `data/<board>.json`, a board of frames taken from YouTube uploads. `boards.py` holds each board's label, studio, release year and default video. Wukong carries 134 frames extracted from the 4K cutscene movie plus 40 earlier stills from ImagineMore's preview API; Phantom Blade Zero carries 271 frames from its 4K full-game movie. The provenance is part of every record, not a note in the footer:
 
 | Field | Meaning |
 | --- | --- |
 | `p` | The watch URL with a `&t=<seconds>` suffix, pointing at the frame. |
 | `ts` | The same position as a number, so the viewer can print and sort on it. |
-| `u` / `th` | The still and its grid copy. Extracted frames are local WebP under `web/wukong/`; ImagineMore stills point at their CDN. |
+| `u` / `th` | The still and its grid copy. Extracted frames are local WebP under `web/<board>/`; ImagineMore stills point at their CDN. |
 | `f` | Index into `groups`, the upload the frame came from. |
-| `y` | The game's release year (2024). |
+| `y` | The game's release year. |
 
 The details panel shows the studio, the release year, the source video, the channel, the upload date, the video length and the timecode. Its Source row reads "Jump to 2:42:58 on YouTube" and opens the watch URL at that second, so a still always leads back to the frame it was cut from. Each group header links to the upload as well.
 
-The board shares the Reference board's renderer and filters. Panels are Studio, Source channel, Decade, then the same scene groups the vision pass writes.
+The boards share the Reference board's renderer and filters. Panels are Studio, Source channel, Decade, then the same scene groups the vision pass writes.
 
-ImagineMore's preview endpoint serves five records per call and rejects `offset` and `page`, so the builder walks a grid of `sort_by` keys and search terms and keeps every distinct hash it sees. The rest of the catalogue is paywalled. The 40 ImagineMore stills are the anonymous window, not the full set.
+ImagineMore's preview endpoint serves five records per call and rejects `offset` and `page`, so the Wukong builder walks a grid of `sort_by` keys and search terms and keeps every distinct hash it sees. The rest of the catalogue is paywalled. The 40 ImagineMore stills are the anonymous window, not the full set.
 
-Extracted frames live in `web/wukong/` as 2560x1440 WebP. The ImagineMore stills stay on `inspiration.imaginemore.art` and `inspiration-h.imaginemore.art`, same as the Classic Art half of the reference board. Studio and release year are Game Science and 2024. Video titles, channels, lengths and upload dates for the ImagineMore uploads are recorded in the `VIDEOS` map at the top of `build_wukong.py` because the API does not carry them.
+Extracted frames live in `web/wukong/` and `web/phantom/` as 2560x1440 WebP. ImagineMore stills stay on `inspiration.imaginemore.art` and `inspiration-h.imaginemore.art`, same as the Classic Art half of the reference board. Wukong is credited to Game Science / 2024 and Phantom Blade Zero to S-GAME / 2026. Video titles, channels, lengths and upload dates for the ImagineMore uploads are recorded in the `boards.py` config because the API does not carry them.
 
 ```powershell
-python build_wukong.py             # uses .cache/wukong/ responses
-python build_wukong.py --refresh   # refetch the preview endpoint
+python build_board.py wukong             # uses .cache/wukong/ responses
+python build_board.py phantom
+python build_board.py wukong --refresh   # refetch the preview endpoint
 ```
 
 The build is not on a schedule. Re-run it when you want to pick up new frames.
 
 ## Extracting cutscene frames
 
-`python extract_frames.py` pulls stills out of a long YouTube video and writes them to `web/wukong/` as WebP, plus `data/wukong-frames.json`. `build_wukong.py` merges that manifest into the board, so extracted frames sit next to the ImagineMore stills.
+`python extract_frames.py --board <board>` pulls stills out of a long YouTube video and writes them to `web/<board>/` as WebP, plus `data/<board>-frames.json`. `build_board.py` merges that manifest into the board, so extracted frames sit next to any ImagineMore stills.
 
-Downloading four and a half hours at 1440p is wasteful when the gallery needs a hundred frames. The script asks yt-dlp for 150 short sections spread across the runtime, pulls three candidate frames from each, keeps the sharpest one that is neither flat nor blown out, and drops near-identical stills with a dHash. A frame that lands on a fade falls through to the next candidate in the same section.
+Downloading nine hours at 1440p is wasteful when the gallery needs three hundred frames. The script asks yt-dlp for short sections spread across the runtime, pulls three candidate frames from each, keeps the sharpest one that is neither flat nor blown out, and drops near-identical stills with a dHash. A frame that lands on a fade falls through to the next candidate in the same section.
 
 Every kept frame records the video id and the second it was taken from, so the viewer can jump back to the source.
 
 ```powershell
-python extract_frames.py --url https://www.youtube.com/watch?v=yaj9tLm3wlY --count 100
-python extract_frames.py --url ... --candidates 150 --height 1440
+python extract_frames.py --board phantom --count 300 --candidates 330
+python extract_frames.py --board wukong --url https://www.youtube.com/watch?v=... --count 100
 ```
 
-Requires yt-dlp and ffmpeg on PATH. Clips are cached in `.cache/frames/`, so a rerun resumes instead of re-downloading. Output frames are 2560x1440 WebP at quality 80.
+Requires yt-dlp and ffmpeg on PATH. Clips are cached in `.cache/frames/<board>/`, so a rerun resumes instead of re-downloading. Output frames are 2560x1440 WebP at quality 80.
 
 Then rebuild the board and tag the new stills:
 
 ```powershell
-python build_wukong.py
-python tag_images.py wukong
-python build_wukong.py          # re-applies the new tags
+python build_board.py phantom
+python tag_images.py phantom
+python build_board.py phantom          # re-applies the new tags
 ```
 
-`tag_images.py wukong` reads the board, resolves the local `wukong/*.webp` paths off disk, and sends batches to the local `opencode` CLI. Keys are `ref:game:<hash>`, the same shape the Reference board uses.
+`tag_images.py phantom` reads the board, resolves the local `phantom/*.webp` paths off disk, and sends batches to the local `opencode` CLI. Keys are `ref:game:<hash>`, the same shape the Reference board uses.
 
 ## Tags
 
@@ -244,7 +246,8 @@ Scene facets come from a vision pass over the images themselves. `tag_images.py`
 
 ```powershell
 python tag_images.py reference            # every reference image
-python tag_images.py wukong               # the Wukong board
+python tag_images.py phantom              # one game board
+python tag_images.py all                  # every catalogue, all boards included
 python tag_images.py skins --game lol     # one game's splashes
 python tag_images.py skins --force        # re-tag with the current schema
 python tag_images.py reference --limit 40 --dry   # pilot
@@ -271,7 +274,8 @@ An earlier build did drop them by comparing images with a blurred-correlation th
 | `build_data.py` | Fetch, parse and verify the three skin catalogues. |
 | `build_dupes.py` | Find byte-identical splashes. |
 | `build_reference.py` | Crawl film-grab and Imagine More into `reference.json`. |
-| `build_wukong.py` | Build the Black Myth: Wukong still board from Imagine More's previews. |
+| `boards.py` | Game boards: label, studio, release year, default video. |
+| `build_board.py` | Build a game still board from its frames and any ImagineMore stills. |
 | `extract_frames.py` | Pull a spread of stills out of a long YouTube cutscene video. |
 | `wiki_tags.py` | Champion lore and skin-line vibes. |
 | `tag_images.py` | Vision pass over reference images and splashes. |

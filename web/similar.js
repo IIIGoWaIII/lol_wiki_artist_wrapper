@@ -182,30 +182,29 @@
     return { qvals, groups };
   }
 
-  function linkFor(key) {
+  function linkFor(key, lib) {
     if (key.startsWith("skin:")) {
       const parts = key.split(":");
       const p = new URLSearchParams({ game: parts[1], champ: parts[2], skin: parts.slice(3).join(":") });
       return "?" + p.toString();
     }
-    const p = new URLSearchParams({ game: key.startsWith("ref:game:") ? "wukong" : "ref", r: key });
+    const p = new URLSearchParams({ game: lib || "ref", r: key });
     return "?" + p.toString();
   }
 
-  function libFor(key) {
-    if (key.startsWith("skin:")) return key.split(":")[1];
-    return key.startsWith("ref:game:") ? "wukong" : "ref";
-  }
-
   function itemFor(index, i, why) {
+    const key = index.entries[i][0];
     const entry = index.entries[i][1];
+    // The catalogue stores the library on the row: a game still needs to open
+    // on its own board, not whichever board happened to be first.
+    const lib = entry[5] || (key.startsWith("skin:") ? key.split(":")[1] : "ref");
     return {
-      key: index.entries[i][0],
+      key,
       label: entry[1],
       img: entry[2],
       thumb: entry[3],
-      lib: libFor(index.entries[i][0]),
-      open: linkFor(index.entries[i][0]),
+      lib,
+      open: linkFor(key, lib),
       why: why.slice(0, 4),
     };
   }

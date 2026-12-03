@@ -38,8 +38,23 @@
     { kind: "age", label: "Age", chips: true },
   ];
   // A board is a catalogue of stills grouped by their source, not a game: the
-  // Reference board groups film stills by film, the Wukong board groups frames
-  // by the YouTube video they were taken from.
+  // Reference board groups film stills by film, game boards group frames by
+  // the YouTube video they were taken from.
+  const STILL_PANELS = [
+    { kind: "studio", label: "Studio", chips: true, open: true },
+    { kind: "channel", label: "Source channel", chips: true, open: true },
+    { kind: "decade", label: "Decade", chips: true },
+    { kind: "scene", label: "Scenes", chips: true, open: true },
+    { kind: "setting", label: "Setting", chips: true },
+    { kind: "atmosphere", label: "Light & weather", chips: true },
+    { kind: "framing", label: "Framing", chips: true },
+    { kind: "mood", label: "Mood", chips: true },
+    { kind: "subject", label: "Subject", chips: true },
+    { kind: "action", label: "Action", chips: true },
+    { kind: "objects", label: "Objects", chips: true },
+    { kind: "colors", label: "Colors", chips: true },
+    { kind: "age", label: "Age", chips: true },
+  ];
   const BOARDS = {
     ref: {
       file: "reference.json",
@@ -51,21 +66,13 @@
       file: "wukong.json",
       noun: ["still", "stills"],
       placeholder: "Search the game, studio, channel, place\u2026",
-      panels: [
-        { kind: "studio", label: "Studio", chips: true, open: true },
-        { kind: "channel", label: "Source channel", chips: true, open: true },
-        { kind: "decade", label: "Decade", chips: true },
-        { kind: "scene", label: "Scenes", chips: true, open: true },
-        { kind: "setting", label: "Setting", chips: true },
-        { kind: "atmosphere", label: "Light & weather", chips: true },
-        { kind: "framing", label: "Framing", chips: true },
-        { kind: "mood", label: "Mood", chips: true },
-        { kind: "subject", label: "Subject", chips: true },
-        { kind: "action", label: "Action", chips: true },
-        { kind: "objects", label: "Objects", chips: true },
-        { kind: "colors", label: "Colors", chips: true },
-        { kind: "age", label: "Age", chips: true },
-      ],
+      panels: STILL_PANELS,
+    },
+    phantom: {
+      file: "phantom.json",
+      noun: ["still", "stills"],
+      placeholder: "Search the game, studio, channel, place\u2026",
+      panels: STILL_PANELS,
     },
   };
   // The global search loads every catalogue at once. `kind` decides which
@@ -75,6 +82,7 @@
     { key: "wr", label: "Wild Rift", kind: "skins" },
     { key: "lor", label: "Legends of Runeterra", kind: "skins" },
     { key: "wukong", label: "Black Myth: Wukong", kind: "board" },
+    { key: "phantom", label: "Phantom Blade Zero", kind: "board" },
     { key: "ref", label: "Reference", kind: "board" },
   ];
   // The scene facets every tagged image gets, whether it is a film still, a
@@ -127,6 +135,13 @@
       sub: "Game stills · source frames",
       count: 174,
       cover: "https://inspiration.imaginemore.art/e7fa8241efc0436239035b0762f1ce11.webp",
+    },
+    {
+      id: "phantom",
+      name: "Phantom Blade Zero",
+      sub: "Game stills · source frames",
+      count: 271,
+      cover: "phantom/547c225d21dc4c15c6eac804.webp",
     },
     {
       id: "ref",
@@ -373,7 +388,7 @@
   // `tags` is what the sidebar filters on, so a film's crew, a game still's
   // source video and an art work's movement become the same shape the game tabs
   // already understand. `groups` are the things the board reads as contact
-  // sheets: films on the Reference board, YouTube uploads on the Wukong board.
+  // sheets: films on the Reference board, YouTube uploads on a game board.
   function precomputeRef(item, i, groups = state.boardGroups) {
     const group = item.f != null ? groups[item.f] || null : null;
     const isFilm = item.src === "film";
@@ -389,7 +404,7 @@
         }
       : isGame
         ? {
-            studio: clean([group.studio || item.cr || "Game Science"]),
+            studio: clean([group.studio || item.cr]),
             channel: clean([group.ch]),
           }
         : {
@@ -426,7 +441,7 @@
       [
         title,
         creator,
-        isGame ? "Black Myth: Wukong" : "",
+        isGame ? item.name || "" : "",
         Object.values(tags).flat().join(" "),
         Object.values(item.sc || {}).flat().join(" "),
         item.cap || "",
@@ -832,7 +847,7 @@
   function buildPanels(tagGroups, base = BASE_PANELS) {
     const host = $("panels");
     host.innerHTML = "";
-    const panels = [...base, ...tagGroups.map(([kind, label]) => ({ kind, label, chips: true }))];
+    const panels = [...base, ...tagGroups.map(([kind, label]) => ({ kind, label, chips: true }))].map((p) => ({ ...p }));
     state.panels = panels;
     state.sel = {};
     for (const p of panels) {
@@ -1318,7 +1333,7 @@
     }
     const grouped = [...groups.values()].filter((g) => g.group);
     const rest = [...groups.values()].filter((g) => !g.group);
-    // A board can rank its source sets (the extracted Wukong frames lead the
+    // A board can rank its source sets (the extracted frames lead any
     // ImagineMore stills). Sources without a `pri` all rank at zero.
     const pri = (g) => (g.group && g.group.pri) || 0;
     const fy = (g) => {
@@ -1373,11 +1388,12 @@
     if (state.gIndex) return state.gIndex;
     if (state.gLoading) return state.gLoading;
     state.gLoading = (async () => {
-      const [lol, wr, lor, wukong, ref] = await Promise.all([
+      const [lol, wr, lor, wukong, phantom, ref] = await Promise.all([
         fetchGame("lol"),
         fetchGame("wr"),
         fetchGame("lor"),
         fetchBoard("wukong"),
+        fetchBoard("phantom"),
         fetchBoard("ref"),
       ]);
       const out = [];
@@ -1428,6 +1444,7 @@
       addSkins("wr", "Wild Rift", wr);
       addSkins("lor", "Legends of Runeterra", lor);
       addBoard("wukong", "Black Myth: Wukong", wukong);
+      addBoard("phantom", "Phantom Blade Zero", phantom);
       addBoard("ref", "Reference", ref);
       state.gIndex = out;
       state.gLoading = null;
@@ -2110,7 +2127,7 @@
           [
             "Game",
             [
-              ["Title", rec._item.name || "Black Myth: Wukong"],
+              ["Title", rec._item.name || ""],
               ["Studio", (tg.studio || []).join(", ")],
               ["Released", rec._item.y],
               ["Aspect", rec._item.ar ? `${rec._item.ar}:1` : ""],
@@ -2933,7 +2950,7 @@
   // the prompt into any chat, attach the painting, paste the JSON back, and the
   // matcher in similar.js ranks it here.
   const sim = $("sim");
-  const SIM_LIBS = { lol: "LoL", wr: "Wild Rift", lor: "Runeterra", ref: "Reference", wukong: "Wukong" };
+  const SIM_LIBS = { lol: "LoL", wr: "Wild Rift", lor: "Runeterra", ref: "Reference", wukong: "Wukong", phantom: "Phantom Blade" };
   const SIM_FACETS = [
     ["light", "light"],
     ["expression", "expression"],

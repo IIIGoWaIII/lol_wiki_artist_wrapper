@@ -19,6 +19,7 @@ import json
 import os
 import time
 
+import boards
 import tag_images
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -61,19 +62,20 @@ def _open(name: str) -> dict | None:
         return None
 
 
-def _timecode(seconds) -> str:
+def _timecode(seconds, fallback: str) -> str:
     try:
         total = int(seconds)
     except (TypeError, ValueError):
-        return "Black Myth: Wukong"
+        return fallback
     return f"{total // 3600}:{total % 3600 // 60:02d}:{total % 60:02d}"
 
 
 def catalogue() -> dict[str, list]:
-    """Key -> [label, image, thumb, source].
+    """Key -> [label, image, thumb, source, library].
 
     Source is what the matcher caps on: two results per film, per champion, per
-    source video, so one piece of work cannot fill a row.
+    source video, so one piece of work cannot fill a row. Library is the key the
+    app needs to open the record in its own board.
     """
     out: dict[str, list] = {}
     for game, name in (("lol", "skins.json"), ("wr", "skins-wr.json"), ("lor", "skins-lor.json")):
@@ -89,6 +91,7 @@ def catalogue() -> dict[str, list]:
                 img,
                 rec.get("t") or img,
                 f"champ:{game}:{rec['ch']}",
+                game,
             ]
 
     ref = _open("reference.json") or {}
@@ -105,6 +108,7 @@ def catalogue() -> dict[str, list]:
                 img,
                 item.get("th") or img,
                 f"film:{item.get('f')}",
+                "ref",
             ]
         else:
             out[key] = [
@@ -112,20 +116,22 @@ def catalogue() -> dict[str, list]:
                 img,
                 item.get("th") or img,
                 f"art:{item['id']}",
+                "ref",
             ]
 
-    wukong = _open("wukong.json") or {}
-    groups = wukong.get("groups") or []
-    for item in wukong.get("items", []):
-        img = item.get("u")
-        if not img:
-            continue
-        out[f"ref:{item['src']}:{item['id']}"] = [
-            _timecode(item.get("ts")),
-            img,
-            item.get("th") or img,
-            f"video:{item.get('f')}",
-        ]
+    for key, cfg in boards.BOARDS.items():
+        data = _open(key + ".json") or {}
+        for item in data.get("items", []):
+            img = item.get("u")
+            if not img:
+                continue
+            out[f"ref:{item['src']}:{item['id']}"] = [
+                _timecode(item.get("ts"), item.get("name") or cfg["label"]),
+                img,
+                item.get("th") or img,
+                f"video:{item.get('f')}",
+                key,
+            ]
     return out
 
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
 Extracts a spread of stills from a long YouTube video and writes them as WebP
-derivatives plus data/wukong-frames.json, the manifest build_wukong.py merges
+derivatives plus data/<board>-frames.json, the manifest build_board.py merges
 into the board.
 
-The video is four and a half hours long, so downloading all of it is wasteful
-for a gallery that needs a hundred frames. Instead this asks yt-dlp for short
-sections spread evenly across the runtime, pulls a few candidate frames from
-each, keeps the sharpest, and drops near-identical stills with a dHash. A frame
-that lands on a fade or a flat colour falls through to the next candidate in
-the same section.
+The video can run for hours, so downloading all of it is wasteful for a gallery
+that needs a few hundred frames. Instead this asks yt-dlp for short sections
+spread evenly across the runtime, pulls a few candidate frames from each, keeps
+the sharpest, and drops near-identical stills with a dHash. A frame that lands
+on a fade or a flat colour falls through to the next candidate in the same
+section.
 
 Each still keeps its provenance: the video id, the second it was taken from,
 and a watch URL with `&t=` so the viewer can jump back to it.
@@ -17,8 +17,8 @@ and a watch URL with `&t=` so the viewer can jump back to it.
 Requires yt-dlp and ffmpeg on PATH.
 
 Usage:
-  python extract_frames.py --url https://www.youtube.com/watch?v=... --count 100
-  python extract_frames.py --url ... --candidates 150 --height 1440
+  python extract_frames.py --board phantom --count 300 --candidates 330
+  python extract_frames.py --board wukong --url https://www.youtube.com/watch?v=...
 """
 
 from __future__ import annotations
@@ -35,17 +35,20 @@ import time
 
 from PIL import Image, ImageFilter, ImageStat
 
+import boards
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(ROOT, "web")
 DATA_DIR = os.path.join(ROOT, "data")
-CACHE_DIR = os.path.join(ROOT, ".cache", "frames")
-CACHE_JSON = os.path.join(CACHE_DIR, "accepted.json")
-OUT_DIR = os.path.join(WEB_DIR, "wukong")
-MANIFEST = os.path.join(DATA_DIR, "wukong-frames.json")
-DEFAULT_URL = "https://www.youtube.com/watch?v=yaj9tLm3wlY"
 
-GAME = "Black Myth: Wukong"
-RELEASE_YEAR = "2024"
+# Filled from the chosen board in main(); the helpers below read these.
+CACHE_DIR = ""
+CACHE_JSON = ""
+OUT_DIR = ""
+MANIFEST = ""
+GAME = ""
+RELEASE_YEAR = ""
+
 SECTION = 5.0  # seconds downloaded per candidate timestamp
 OFFSETS = (0.8, 2.1, 3.4)  # candidate frames inside each section
 DHASH_MIN = 9  # bits of difference before two frames count as distinct
@@ -186,19 +189,32 @@ def seed_cache(clips: list[tuple[int, str]], manifest: str, done: dict[int, dict
 
 def main():
     ap = argparse.ArgumentParser(description="Extract a spread of stills from a long video")
-    ap.add_argument("--url", default=DEFAULT_URL)
+    ap.add_argument("--board", required=True, choices=sorted(boards.BOARDS), help="board to write frames into")
+    ap.add_argument("--url", help="video to extract (defaults to the board's own)")
     ap.add_argument("--count", type=int, default=100, help="unique stills to keep")
     ap.add_argument("--candidates", type=int, default=150, help="timestamp sections to try")
     ap.add_argument("--height", type=int, default=1440, help="download height and output height")
-    ap.add_argument("--manifest", default=MANIFEST)
+    ap.add_argument("--manifest", help="override the board's frames manifest")
     ap.add_argument("--clean", action="store_true", help="delete cached clips first")
     ap.add_argument("--reuse", action="store_true", help="skip yt-dlp and reprocess cached clips")
     args = ap.parse_args()
 
+    global CACHE_DIR, CACHE_JSON, OUT_DIR, MANIFEST, GAME, RELEASE_YEAR
+    cfg = boards.get(args.board)
+    GAME = cfg["label"]
+    RELEASE_YEAR = cfg["year"]
+    OUT_DIR = boards.frames_dir(args.board)
+    MANIFEST = args.manifest or boards.frames_path(args.board)
+    CACHE_DIR = os.path.join(ROOT, ".cache", "frames", args.board)
+    CACHE_JSON = os.path.join(CACHE_DIR, "accepted.json")
+    url = args.url or cfg.get("video")
+    if not url:
+        raise SystemExit("--url is required: this board has no default video")
+
     if args.clean:
         shutil.rmtree(os.path.join(CACHE_DIR, "clips"), ignore_errors=True)
 
-    meta = metadata(args.url)
+    meta = metadata(url)
     duration = float(meta.get("duration") or 0)
     vid = meta.get("id") or ""
     if not duration or not vid:
@@ -213,7 +229,7 @@ def main():
             raise SystemExit("--reuse set but no cached clips in " + work)
         print(f"reusing cached clips in {work}")
     else:
-        work = download(args.url, times, args.height)
+        work = download(url, times, args.height)
     tmp = os.path.join(CACHE_DIR, "frames")
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp, exist_ok=True)
@@ -226,7 +242,7 @@ def main():
             clips.append((int(m), os.path.join(work, name)))
     clips.sort()
 
-    done = seed_cache(clips, args.manifest, read_cache())
+    done = seed_cache(clips, MANIFEST, read_cache())
     write_cache(done)
     hashes = [v["h"] for v in done.values() if not v.get("skip")]
     todo = [c for c in clips if c[0] not in done]
@@ -261,8 +277,8 @@ def main():
             "f": 0,
             "id": name.split(".")[0],
             "name": GAME,
-            "u": f"wukong/{name}",
-            "th": f"wukong/{name}",
+            "u": f"{args.board}/{name}",
+            "th": f"{args.board}/{name}",
             "p": f"https://www.youtube.com/watch?v={vid}&t={ts}",
             "ts": ts,
             "y": RELEASE_YEAR,
@@ -286,23 +302,24 @@ def main():
         "up": f"{up[:4]}-{up[4:6]}-{up[6:8]}" if len(up) == 8 else "",
         "vid": vid,
         "y": RELEASE_YEAR,
+        "studio": cfg["studio"],
         "u": f"https://www.youtube.com/watch?v={vid}",
     }
     payload = {
         "meta": {
             "gen": time.strftime("%Y-%m-%d"),
             "label": GAME,
-            "url": args.url,
+            "url": url,
             "count": len(accepted),
         },
         "groups": [group],
         "items": accepted,
     }
     os.makedirs(DATA_DIR, exist_ok=True)
-    with open(args.manifest, "w", encoding="utf-8") as f:
+    with open(MANIFEST, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
     size = sum(os.path.getsize(os.path.join(OUT_DIR, it["u"].split("/")[-1])) for it in accepted)
-    print(f"wrote {args.manifest}: {len(accepted)} stills, {size / 1e6:.1f} MB webp, {skipped} sections skipped")
+    print(f"wrote {MANIFEST}: {len(accepted)} stills, {size / 1e6:.1f} MB webp, {skipped} sections skipped")
 
 
 if __name__ == "__main__":

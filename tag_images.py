@@ -41,6 +41,8 @@ import urllib.request
 
 from PIL import Image
 
+import boards
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(ROOT, "data")
 CACHE_DIR = os.path.join(ROOT, ".cache", "tags")
@@ -52,7 +54,6 @@ DATA_FILES = {
     "lor": "skins-lor.json",
 }
 REFERENCE_PATH = os.path.join(DATA_DIR, "reference.json")
-WUKONG_PATH = os.path.join(DATA_DIR, "wukong.json")
 USER_AGENT = "lol-wiki-reference-wrapper/1.0 (local artist tool)"
 DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash"
 
@@ -198,15 +199,16 @@ def reference_items() -> list[dict]:
     return out
 
 
-def wukong_items() -> list[dict]:
-    """The Wukong board mixes local WebP frames with hotlinked ImagineMore stills.
+def board_items(key: str) -> list[dict]:
+    """A board mixes local WebP frames with any hotlinked stills it carries.
 
-    Local items carry a site-relative path (`wukong/<hash>.webp`); the tagger
+    Local items carry a site-relative path (`phantom/<hash>.webp`); the tagger
     resolves that against web/ and reads it off disk.
     """
-    if not os.path.exists(WUKONG_PATH):
+    path = boards.data_path(key)
+    if not os.path.exists(path):
         return []
-    with open(WUKONG_PATH, encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     out = []
     for it in data.get("items", []):
@@ -276,7 +278,7 @@ def fetch_url(url: str) -> str:
 
 
 def local_path(url: str) -> str | None:
-    """A site-relative image path (`wukong/x.webp`) resolves under web/."""
+    """A site-relative image path (`phantom/x.webp`) resolves under web/."""
     if url.startswith(("http://", "https://", "file://")):
         return None
     return url if os.path.isabs(url) else os.path.join(ROOT, "web", url)
@@ -466,7 +468,11 @@ def tag_batch(items: list[dict], model: str, timeout: int, log=print) -> dict[st
 
 def main():
     ap = argparse.ArgumentParser(description="Tag catalogue images with scene facets")
-    ap.add_argument("what", choices=["reference", "wukong", "skins", "all"], help="which catalogue to tag")
+    ap.add_argument(
+        "what",
+        choices=["reference", "skins", "all", *sorted(boards.BOARDS)],
+        help="which catalogue to tag (a board name tags just that board)",
+    )
     ap.add_argument("--game", action="append", choices=sorted(DATA_FILES), help="skins: limit to these games")
     ap.add_argument("--limit", type=int, default=0, help="tag at most N new images (0 = all)")
     ap.add_argument("--batch", type=int, default=24, help="images per agent call")
@@ -482,8 +488,9 @@ def main():
     items: list[dict] = []
     if args.what in ("reference", "all"):
         items += reference_items()
-    if args.what in ("wukong", "all"):
-        items += wukong_items()
+    board_keys = sorted(boards.BOARDS) if args.what == "all" else [args.what] if args.what in boards.BOARDS else []
+    for key in board_keys:
+        items += board_items(key)
     if args.what in ("skins", "all"):
         items += skin_items(args.game or sorted(DATA_FILES))
 
@@ -538,9 +545,9 @@ def main():
 def aggregate(items: list[dict], dry: bool) -> None:
     """Collects the per-key cache files into data/tags.json.
 
-    Existing keys are kept on purpose. A run scoped to one catalogue (the
-    Wukong board, or a single game) must not drop the tags the other
-    catalogues already carry.
+    Existing keys are kept on purpose. A run scoped to one catalogue (one game
+    board, or a single game) must not drop the tags the other catalogues
+    already carry.
     """
     try:
         with open(TAGS_PATH, encoding="utf-8") as f:
